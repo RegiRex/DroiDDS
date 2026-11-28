@@ -3,8 +3,8 @@
 <!-- CodexAstraUlt: Supersede the old packaging target while retaining its source/artifact history. -->
 **Current follow-up: 0.0.8-preview.9/code 19.** Read the
 [renderer audit/build record](builds/0.0.8-renderer-ownership-audit.md).
-Cloud/package/publication gates are pending; begin the private repackaging task
-below only after that record confirms they pass. Reuse the retained title builds
+Cloud/package/publication and independent public-download gates pass. Continue
+with the private repackaging task below, reusing the retained title builds
 and signer. Every new Thor/ADB batch still requires fresh explicit owner approval.
 
 <!-- CodexAstraUlt: Point future batches to verified remote evidence and the owner's completed local cleanup. -->
@@ -83,7 +83,7 @@ Reuse recorded tools, preparation, completed ARM64 compilation and owner signing
 profile. Repackage only, keeping the same package/certificate and a code above
 the last verified installation, at least 19. Use prior records before connecting.
 Preserve imports, saves, both completed title builds, local continuation files
-and all previous reports.
+and reviewed summaries; upload/verify new reports before immediate cleanup.
 
 Verify the package, then signal me and STOP for explicit approval before any
 Thor/ADB connection or device work, including discovery, export, install or test.

@@ -4,8 +4,8 @@
 - Current candidate is **0.0.8-preview.9/code 19**. Read
   docs/builds/0.0.8-renderer-ownership-audit.md for reproduced visibility,
   strided-copy and failure-path ownership defects and final gate status.
-  Cloud/package/publication checks are pending; do not claim a verified release
-  until completed. Existing successful upload/copy stamps and fence retirement
+  Local cloud/package checks, hosted main/tag publication and independent
+  public-download verification pass. Existing upload/copy stamps and fence retirement
   remain. These fixes do not establish a successful-run leak, Thor speed gain
   or a repair for the deferred GPU pipeline failure. Preserve AOT/ABI, original
   fixture, both retained title builds and signer. After cloud gates pass, the

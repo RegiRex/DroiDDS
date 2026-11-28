@@ -6,7 +6,7 @@
 DroiDDS `21dcccee` with Peanuts Native **v0.1.9-1**
 (`21d8242068b92d51f3ba070b62ce483049c0f91a`). It corrects reproduced texture
 visibility, strided synchronization and failure-path ownership defects in the
-code 19 candidate; final gates are pending. Peanuts' new shader preparation and
+published code 19 candidate; local, hosted and public-download gates pass. Peanuts' new shader preparation and
 lifetime work supports extending our existing renderer. No Peanuts code was
 imported, no driver workaround is assumed to fix our pipeline rejection, and no
 handheld performance result follows from source review. The earlier v0.1.3-1
@@ -265,3 +265,35 @@ components; a top-level MIT file is not sufficient permission to treat the
 whole Android stack as MIT. Any future code reuse needs a per-file provenance
 and combined-license review, retained notices and applicable source obligations.
 The architectural recommendations here require no wholesale code import.
+
+## Next cloud prototype: completed specialized shaders with CPU fallback
+
+<!-- CodexAstraUlt: The audit identifies an actionable shared-runtime seam;
+this is a design proposal, not an implemented route or Adreno performance proof. -->
+A useful next prototype can preserve the generated-title ABI and select each draw
+before `Hardware::draw` records resources or modifies twins. Use a completed
+translated vertex pipeline when available; otherwise perform CPU vertex shading
+and the existing Vulkan placed-vertex draw, exactly once and in guest order.
+Translation completion alone is insufficient: the matching Vulkan pipeline,
+including static blend/depth state, must also be ready.
+
+Reuse the existing bounded translation/compiler queues and pipeline budgets.
+The new policy must avoid `pipeline_for`'s generic interpreted-vertex fallback,
+which reaches the recipe that failed on the Thor. This does not identify which
+stage caused that failure or establish that Qualcomm accepts translated shaders.
+Keep ordinary pending/unsupported/admission/rejection reasons in fixed counters;
+do not classify them as recording failures or weaken terminal handling of actual
+rendering errors/device loss. Remember rejected pipeline keys to prevent repeated
+compilation attempts. Carry a single selection decision through raw, indexed,
+decoded and immediate input routes; geometry processing retains CPU fallback.
+
+Cloud gates must compare exact color/depth/guest bytes across cold CPU fallback,
+completed GPU specialization and fallback transitions, including ordered blended
+draws and render-to-texture aliases. Exercise saturated queues and rejected jobs,
+require actual translated GPU work, and require zero generic-interpreter GPU
+attempts under the new policy. Retain both static/dynamic state validation and
+the C ABI image/PCM/lifecycle controls with existing title libraries.
+
+This proposal can be developed in the cloud. Handheld compatibility and speed
+remain separate gates; further Thor GPU tests remain deferred and any eventual
+device batch requires the owner's fresh explicit approval.

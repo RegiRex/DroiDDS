@@ -1,11 +1,13 @@
 # DroiDDS
 
 <!-- CodexAstraUlt: Track the new audited candidate separately from the last verified download. -->
-**Current development candidate: 0.0.8-preview.9/code 19.** The
+**[0.0.8-preview.9/code 19 is published](https://github.com/RegiRex/DroiDDS/releases/tag/v0.0.8-preview.9).** The
 [renderer audit](docs/builds/0.0.8-renderer-ownership-audit.md) corrects texture
 visibility, strided-copy synchronization and failure-path resource ownership.
-Final cloud/package/publication gates are pending; no new Thor result or speed
-gain is established. The last verified public download remains code 18 below.
+Local/hosted checks and independent public-download verification pass. No new
+Thor result or speed gain is established.
+[Download the original-title test APK](https://github.com/RegiRex/DroiDDS/releases/download/v0.0.8-preview.9/DroiDDS-0.0.8-preview.9-original-android-arm64.apk).
+Dark Moon uses the [compatible local repackaging handoff](docs/LOCAL_CODEX_HANDOFF.md).
 
 <!-- CodexAstraUlt: Match the owner-renamed repository; preserve released artifact names. -->
 
@@ -17,13 +19,13 @@ a shared runtime retains 3DS services, graphics, audio and interpreter fallback.
 
 <!-- CodexAstraUlt: Lead with the verified current candidate and downloads;
 retain private performance evidence separately from passed cloud gates. -->
-**[0.0.8-preview.8/code 18 is published](https://github.com/RegiRex/DroiDDS/releases/tag/v0.0.8-preview.8), the last verified generic Android title player candidate.**
+**[0.0.8-preview.8/code 18 is published](https://github.com/RegiRex/DroiDDS/releases/tag/v0.0.8-preview.8), the previous verified generic Android title player candidate.**
 The new path builds a separate per-title ARM64 app, imports its matching game
 data, retains saves, and supplies native/interpreter execution, Vulkan rendering,
 controls, touch and audio. Cloud checks use an original interactive guest.
 Host, main and release CI pass for that published candidate; the four public
 downloads are independently verified.
-[Download the original-title Android APK](https://github.com/RegiRex/DroiDDS/releases/download/v0.0.8-preview.8/DroiDDS-0.0.8-preview.8-original-android-arm64.apk).
+The earlier code 18 download remains available from its historical release.
 The earlier fixture probe remains 0.0.6. See the [current roadmap](docs/ROADMAP.md),
 [title-player contract](docs/ANDROID_TITLE_CONTRACT.md) and
 [local Android builder](docs/ANDROID_TITLE_BUILD.md).

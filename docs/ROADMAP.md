@@ -1,15 +1,15 @@
 # DroidDS delivery roadmap
 
 <!-- CodexAstraUlt: Advance the current work item without promoting pending gates or replacing historical evidence. -->
-**Current development candidate: 0.0.8-preview.9/code 19.** The
+**0.0.8-preview.9/code 19 is published and verified.** The
 [renderer ownership audit](builds/0.0.8-renderer-ownership-audit.md) implements
 reproduced visibility and failure-path corrections. Final cloud, package and
-publication gates are pending. This does not close the playable 0.0.8 or 0.1.0
+publication/public-download gates pass. This does not close the playable 0.0.8 or 0.1.0
 qualification gates; speed, sustained memory and reliable audio still need evidence.
 
 <!-- CodexAstraUlt: The owner prioritizes completing the Android product path
 in the cloud before further isolated private traces, and targets a first beta. -->
-The public title-player candidate is
+The previous public title-player candidate is
 **[0.0.8-preview.8/code 18](https://github.com/RegiRex/DroiDDS/releases/tag/v0.0.8-preview.8)**;
 its host/main/tag checks and independently downloaded assets pass. The previous
 fixture probe remains **0.0.6**. The published candidate implements the generic per-title
@@ -477,7 +477,7 @@ gates; public fixture progress must not silently close the private baseline. -->
    sustained-memory work.
 3. Preserve both completed Dark Moon target builds and all separate code 11–17
    reports. Code 17 testing is complete and shows no eligible tiled transfers or
-   speed gain. Preview.9's cloud/package/publication gates are pending; its
+   speed gain. Preview.9's cloud/package/publication and public-download gates pass; its
    new Thor test is unperformed. After those gates pass, repackage the retained
    library with recorded tools and existing signer, with a code above the last
    verified installation and at least 19. Use prior

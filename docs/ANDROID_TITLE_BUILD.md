@@ -1,15 +1,15 @@
 # Build an Android title candidate
 
 <!-- CodexAstraUlt: The next package target follows the ownership audit; retain the previous verified release as history. -->
-**Current development target: 0.0.8-preview.9/code 19.** The
+**Current verified candidate: 0.0.8-preview.9/code 19.** The
 [renderer audit/build record](builds/0.0.8-renderer-ownership-audit.md) tracks
-pending cloud/package/publication gates. The current private follow-up begins
-only after those gates pass. Its fixes preserve the generated-title ABI and
+passing cloud/package/publication and public-download gates. The current
+private follow-up is ready for repackaging. Its fixes preserve the title ABI and
 reuse both completed title builds; no Thor gain is established.
 
 <!-- CodexAstraUlt: Publish verified preview.8 cloud gates while preserving
 published history and the owner's explicit new-device approval boundary. -->
-The published candidate is **[0.0.8-preview.8/code 18](https://github.com/RegiRex/DroiDDS/releases/tag/v0.0.8-preview.8)**.
+The previous published candidate is **[0.0.8-preview.8/code 18](https://github.com/RegiRex/DroiDDS/releases/tag/v0.0.8-preview.8)**.
 Local correctness/runtime, retained-library APK, independent bundle and hosted
 main checks pass at `0e3f211`; tag publication and independent
 public-download verification pass at `d1d70ac`. The
@@ -49,8 +49,8 @@ the same generated-title ABI. No unchanged code 17 run is needed.
 
 <!-- CodexAstraUlt: Keep this established anchor and verified cloud status;
 prepare the compatible package before the owner's next connection decision. -->
-Preview.9's final cloud/package/publication gates are pending in the audit
-record. After they pass, repackage the retained title library using recorded
+Preview.9's cloud/package/publication and independent public-download gates
+pass in the audit record. Repackage the retained title library using recorded
 tools and the same owner signer. Further Thor GPU tests
 and audio-perfection work remain deferred. The new Thor test is unperformed;
 the eventual approved test keeps **Native guest execution, CPU vertex shaders
@@ -83,7 +83,7 @@ python3 tools/build_android_title.py \
 ```
 
 Keep the same package/certificate, imports, saves, both completed 521-object
-builds/libraries and all previous reports. Do not uninstall, clear app data,
+builds/libraries and reviewed summaries; upload/verify new reports before immediate cleanup. Do not uninstall, clear app data,
 create a replacement key, repeat tool setup, regenerate preparation, recompile
 title objects or reconfigure permissions. Package verification precedes the
 connection request; a completed package does not itself authorize device access.
@@ -121,7 +121,7 @@ Reuse recorded tools, preparation, completed ARM64 compilation and owner signing
 profile. Repackage only, keeping the same package/certificate and a code above
 the last verified installation, at least 19. Use prior records before connecting.
 Preserve imports, saves, both completed title builds, local continuation files
-and all previous reports.
+and reviewed summaries; upload/verify new reports before immediate cleanup.
 
 Verify the package, then signal me and STOP for explicit approval before any
 Thor/ADB connection or device work, including discovery, export, install or test.
