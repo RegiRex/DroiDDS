@@ -30,10 +30,10 @@ from build_foundation import ROOT, interrupted, snapshot, terminate_group, valid
 from validate_runtime_shaders import validate_runtime_shaders
 import collect_android_notices as NOTICES
 
-# CodexAstraUlt: Reuse completed title libraries for the native-framebuffer presentation and
-# transfer-phase attribution follow-up. This package identity does not establish handheld gains
-# or resolve the separately deferred GPU pipeline failure.
-VERSION = "0.0.8-preview.8"
+# CodexAstraUlt: Reuse completed title libraries for renderer ownership and
+# memory-visibility corrections. This package identity does not establish
+# handheld gains or resolve the separately deferred GPU pipeline failure.
+VERSION = "0.0.8-preview.9"
 DIAGNOSTIC_FIXTURES = {
     "runtime": "droidds-original-runtime-v1",
     "homebrew": "droidds-original-homebrew-v2",

@@ -1,5 +1,17 @@
 # Native Android direction
 
+<!-- CodexAstraUlt: Extend the original version-specific research with the November audit, without rewriting its earlier evidence. -->
+**November 28 update:** the
+[renderer ownership audit](builds/0.0.8-renderer-ownership-audit.md) compares
+DroiDDS `21dcccee` with Peanuts Native **v0.1.9-1**
+(`21d8242068b92d51f3ba070b62ce483049c0f91a`). It corrects reproduced texture
+visibility, strided synchronization and failure-path ownership defects in the
+code 19 candidate; final gates are pending. Peanuts' new shader preparation and
+lifetime work supports extending our existing renderer. No Peanuts code was
+imported, no driver workaround is assumed to fix our pipeline rejection, and no
+handheld performance result follows from source review. The earlier v0.1.3-1
+comparison below remains a historical architectural reference.
+
 <!-- CodexAstraUlt: Compare exact source versions, distinguish implemented
 behavior from proposed architecture, and preserve the existing private builds. -->
 
@@ -127,7 +139,7 @@ the roughly fivefold slowdown.
 <!-- CodexAstraUlt: The first stage names the current candidate explicitly;
 later stages are architectural proposals, not completed or approved device tests. -->
 
-### Current candidate: specialize presentation for the native readback consumer
+### Published code 18: specialize presentation for the native readback consumer
 
 **Published as [0.0.8-preview.8/code 18](https://github.com/RegiRex/DroiDDS/releases/tag/v0.0.8-preview.8).**
 Local correctness, benchmark and Android package checks, implementation main
@@ -140,7 +152,7 @@ tiled-output optimization did not engage: all 7,674 accepted hardware transfers
 had linear output. Treating every linear transfer as immediate presentation work
 is a poor fit for a player that consumes guest framebuffer readback itself.
 
-The current candidate introduces a `NativeReadback` presentation specialization
+Code 18 introduces a `NativeReadback` presentation specialization
 for that consumer. Its goal is to avoid unnecessary presentation work while
 retaining guest transfer results, visibility, ordering and correct screen
 selection. This is a focused renderer/runtime change, not GPU-only guest memory
@@ -157,7 +169,11 @@ hook changes require an explicit compatibility decision.
 
 ### Next architecture: GPU resource ownership and visibility
 
-**Proposed follow-up, driven by the transfer measurements.** Extend the existing
+<!-- CodexAstraUlt: Distinguish the implemented ownership corrections from the larger visibility redesign. -->
+The code 19 [audit corrections](builds/0.0.8-renderer-ownership-audit.md) are the
+first concrete step; broader ownership and byte-budget work remains proposed.
+
+**Further work, driven by the transfer measurements:** extend the existing
 resource model to express which CPU/GPU consumer needs which version of a
 surface, and materialize bytes only at required visibility boundaries. Preserve
 guest address aliasing, overlap, pitch, format conversion, ordering, interrupts

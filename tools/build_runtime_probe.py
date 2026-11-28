@@ -59,6 +59,21 @@ GPU_REQUIRED_TESTS = {
     "tests::presentation_contract_rejects_invalid_devices_without_replacing_renderer",
     "raster::hardware::tests::native_readback_preserves_cpu_edits_fills_and_texture_copy_bytes",
     "raster::hardware::tests::native_readback_is_instance_scoped_and_preserves_default_screen_history",
+    # CodexAstraUlt: Ownership/visibility corrections must exercise actual
+    # sampled bytes, unchanged cache reuse, and both strided-copy directions.
+    "raster::hardware::tests::disjoint_dirty_alias_rows_reach_texture_samples_without_losing_cached_control",
+    "raster::hardware::tests::cpu_writes_outside_dirty_rows_reach_texture_samples",
+    "raster::hardware::tests::unchanged_clean_rows_keep_the_partial_surface_gpu_texture_cache",
+    "raster::hardware::tests::clean_texture_spans_observe_scattered_memory_and_exact_boundaries",
+    "raster::hardware::tests::dirty_texture_tail_alias_rejects_copy_but_outside_alias_does_not",
+    "tests::strided_texture_copy_synchronizes_late_gpu_source_bytes",
+    "tests::strided_texture_copy_synchronizes_late_gpu_destination_bytes",
+    # CodexAstraUlt: Injected Vulkan allocation, recording and retirement
+    # failures must retain ownership and permit an exact successful retry.
+    "raster::hardware::tests::lifetime_failure_tests::failed_surface_copy_is_not_reused_and_recovers_exact_pixels",
+    "raster::hardware::tests::lifetime_failure_tests::failed_compute_construction_releases_all_created_handles",
+    "raster::hardware::tests::lifetime_failure_tests::failed_depth_buffer_construction_releases_buffer_and_memory",
+    "raster::hardware::tests::lifetime_failure_tests::failed_retirement_keeps_submission_owned_until_successful_retry",
     # CodexAstraUlt: Deferred transfers must retain exact pixels, CPU coherence,
     # linear history and fence-safe cache retirement in both Vulkan policies.
     "raster::hardware::tests::deferred_tiled_transfers_revalidate_cpu_writes_and_sync_dirty_outputs",

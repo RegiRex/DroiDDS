@@ -1,5 +1,19 @@
 # DroiDDS working instructions
 
+<!-- CodexAstraUlt: Make the new audit candidate authoritative for current work while preserving all earlier release evidence. -->
+- Current candidate is **0.0.8-preview.9/code 19**. Read
+  docs/builds/0.0.8-renderer-ownership-audit.md for reproduced visibility,
+  strided-copy and failure-path ownership defects and final gate status.
+  Cloud/package/publication checks are pending; do not claim a verified release
+  until completed. Existing successful upload/copy stamps and fence retirement
+  remain. These fixes do not establish a successful-run leak, Thor speed gain
+  or a repair for the deferred GPU pipeline failure. Preserve AOT/ABI, original
+  fixture, both retained title builds and signer. After cloud gates pass, the
+  current private repackage uses the same package/certificate and a code above
+  the last verified installation and at least **19**. Follow the existing
+  explicit stop-and-wait boundary before any Thor/ADB access. Historical code
+  18 publication records below remain valid for that earlier build.
+
 <!-- CodexAstraUlt: The owner's 2026-11-20 cleanup instruction supersedes historical raw-retention and deferred-cleanup guidance. -->
 **Local storage rule (2026-11-20):** keep concise summaries and one compact evolving ledger locally. Upload important reviewed diagnostic data to GitHub and verify the remote bytes, then promptly remove temporary logs, raw captures, obsolete snapshots, copied checkouts, installers and packaging/build scratch files. Do not accumulate a backup per step. Keep only necessary working files. The owner explicitly retained the validated Dark Moon preparation and completed Linux/ARM64 title builds; also preserve the original game, saves/imports, signer, installed tools still needed, and unpublished source work. Never upload private game/build/signing payloads. If upload is blocked, retain only the minimal irreplaceable evidence pending transfer and report the blocker. See [HOST_SETUP_CLEANUP.md](docs/HOST_SETUP_CLEANUP.md) for the current procedure.
 

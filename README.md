@@ -1,5 +1,12 @@
 # DroiDDS
 
+<!-- CodexAstraUlt: Track the new audited candidate separately from the last verified download. -->
+**Current development candidate: 0.0.8-preview.9/code 19.** The
+[renderer audit](docs/builds/0.0.8-renderer-ownership-audit.md) corrects texture
+visibility, strided-copy synchronization and failure-path resource ownership.
+Final cloud/package/publication gates are pending; no new Thor result or speed
+gain is established. The last verified public download remains code 18 below.
+
 <!-- CodexAstraUlt: Match the owner-renamed repository; preserve released artifact names. -->
 
 <!-- CodexAstraUlt: Replace the initial placeholder with the owner's recompilation project plan, its evidence limits, and the next implementation step. -->
@@ -10,7 +17,7 @@ a shared runtime retains 3DS services, graphics, audio and interpreter fallback.
 
 <!-- CodexAstraUlt: Lead with the verified current candidate and downloads;
 retain private performance evidence separately from passed cloud gates. -->
-**[0.0.8-preview.8/code 18 is published](https://github.com/RegiRex/DroiDDS/releases/tag/v0.0.8-preview.8), the current generic Android title player candidate.**
+**[0.0.8-preview.8/code 18 is published](https://github.com/RegiRex/DroiDDS/releases/tag/v0.0.8-preview.8), the last verified generic Android title player candidate.**
 The new path builds a separate per-title ARM64 app, imports its matching game
 data, retains saves, and supplies native/interpreter execution, Vulkan rendering,
 controls, touch and audio. Cloud checks use an original interactive guest.

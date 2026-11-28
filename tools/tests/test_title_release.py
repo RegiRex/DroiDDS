@@ -285,8 +285,11 @@ class PublicPolicyTests(unittest.TestCase):
                             ("v0.0.8-preview.1", COMMIT), ("v0.0.8-preview.2", COMMIT),
                             ("v0.0.8-preview.3", COMMIT), ("v0.0.8-preview.4", COMMIT), ("v0.0.8-preview.5", COMMIT),
                             ("v0.0.8-preview.6", COMMIT), ("v0.0.8-preview.7", COMMIT),
+                            # CodexAstraUlt: The ownership/visibility candidate
+                            # must reject the previous native-readback identity.
+                            ("v0.0.8-preview.8", COMMIT),
                             ("v0.1.0", COMMIT), (RELEASE.TAG, "main"),
-                            (RELEASE.TAG, "A" * 40), ("../v0.0.8-preview.8", COMMIT)):
+                            (RELEASE.TAG, "A" * 40), ("../v0.0.8-preview.9", COMMIT)):
             with self.subTest(tag=tag), self.assertRaises(ValueError):
                 RELEASE.identity(tag, commit)
 

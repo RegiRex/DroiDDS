@@ -667,18 +667,47 @@ impl Gpu {
     ) {
         let input_width = (input_gap & 0xFFFF) * 16;
         let input_skip = (input_gap >> 16) * 16;
-        // every line and the gaps between them
-        let span = |width: u32, skip: u32| if width == 0 { size } else { size + size.div_ceil(width) * skip };
+        let output_width = (output_gap & 0xFFFF) * 16;
+        let output_skip = (output_gap >> 16) * 16;
+        // CodexAstraUlt: Replace size/width synchronization estimates: the
+        // retained copy loop moves min(widths) bytes but advances each side's
+        // full stride. Unequal widths could therefore access dirty GPU bytes
+        // beyond the old bound. Cover exactly the complete chunks actually
+        // copied, preserving existing stride, overlap and short-tail behavior.
+        let chunk = input_width.min(output_width);
+        let range = |base: u32, width: u32, skip: u32| {
+            let span = if chunk == 0 {
+                u64::from(size)
+            } else {
+                let count = u64::from(size / chunk);
+                if count == 0 { 0 } else {
+                    (count - 1) * (u64::from(width) + u64::from(skip)) + u64::from(chunk)
+                }
+            };
+            // CodexAstraUlt: Register-derived arithmetic stays wide. If the
+            // existing copy's span cannot fit a synchronization range, flush
+            // every representable surface rather than truncate the bound;
+            // this does not add a new request rejection or change byte copies.
+            if u64::from(base) + span > u64::from(u32::MAX) {
+                (0, u32::MAX)
+            } else {
+                (base, span as u32)
+            }
+        };
         let (input, output) = (memory.translate(input_paddr), memory.translate(output_paddr));
         // CodexAstraUlt: Keep source/destination synchronization separate from
         // byte movement, including any GPU readback needed for either range.
         let started = std::time::Instant::now();
-        self.sync_memory(memory, input, span(input_width, input_skip));
+        let (address, length) = range(input, input_width, input_skip);
+        if length != 0 {
+            self.sync_memory(memory, address, length);
+        }
         self.transfer_work.texture.input_sync_wall = self.transfer_work.texture.input_sync_wall.saturating_add(started.elapsed());
-        let output_width = (output_gap & 0xFFFF) * 16;
-        let output_skip = (output_gap >> 16) * 16;
         let started = std::time::Instant::now();
-        self.sync_memory(memory, output, span(output_width, output_skip));
+        let (address, length) = range(output, output_width, output_skip);
+        if length != 0 {
+            self.sync_memory(memory, address, length);
+        }
         self.transfer_work.texture.output_sync_wall = self.transfer_work.texture.output_sync_wall.saturating_add(started.elapsed());
 
         log::debug!(
@@ -703,7 +732,6 @@ impl Gpu {
 
         self.transfer_work.texture.strided_calls = self.transfer_work.texture.strided_calls.saturating_add(1);
         let mut remaining = size;
-        let chunk = input_width.min(output_width);
         let mut buffer = vec![0u8; chunk as usize];
         while remaining >= chunk && chunk > 0 {
             memory.read(src, &mut buffer);
@@ -2663,6 +2691,70 @@ mod tests {
         assert_eq!(gpu.transfers, 4, "zero-size texture requests retain their original counter behavior");
         assert_eq!(work.display, DisplayTransferDiagnostics::default());
         assert!(work.texture.input_sync_wall + work.texture.output_sync_wall + work.texture.copy_wall <= work.texture.wall);
+    }
+
+    // CodexAstraUlt: Real Vulkan writes at a late strided source/destination
+    // expose ranges the old size/width estimate did not synchronize. CPU
+    // vertices avoid requiring the separate unqualified GPU vertex route.
+    #[cfg(feature = "vulkan")]
+    fn gpu_with_late_texture_copy_surface(address: u32) -> (Gpu, FlatMemory) {
+        let mut memory = FlatMemory(vec![0; 0x8000]);
+        let mut renderer = SoftwareRenderer::default();
+        let mut gpu = gpu_for_immediate_draws(&mut memory, &mut renderer);
+        gpu.enable_hardware_renderer_with_vertex_shading(1, None, None, VertexShading::Cpu)
+            .expect("Vulkan renderer for original strided-copy visibility");
+        gpu.write_internal(&mut memory, &mut renderer, REG_COLOR_BUFFER_ADDRESS, address >> 3, 0xf);
+        gpu.write_internal(&mut memory, &mut renderer, REG_FIXED_ATTRIBUTE_INDEX, 0xf, 0xf);
+        for position in [[-1.0, -1.0, 0.0, 1.0], [3.0, -1.0, 0.0, 1.0], [-1.0, 3.0, 0.0, 1.0]] {
+            send_vertex(&mut gpu, &mut memory, &mut renderer, &[position, [1.0, 0.0, 0.0, 1.0]]);
+        }
+        gpu.write_internal(&mut memory, &mut renderer, 0x245, 1, 0xf);
+        assert_eq!(gpu.draw_calls, 1);
+        assert!(memory.0[address as usize..address as usize + 256].iter().all(|&byte| byte == 0),
+            "the producer must still be GPU-owned before the copy");
+        (gpu, memory)
+    }
+
+    // CodexAstraUlt: Unequal widths retain their existing four 16-byte chunks;
+    // the fourth input starts 144 bytes into a range formerly synchronized only
+    // through 96. Every source byte must be coherent before copying it.
+    #[cfg(feature = "vulkan")]
+    #[test]
+    fn strided_texture_copy_synchronizes_late_gpu_source_bytes() {
+        let (input, output) = (0x1000, 0x4000);
+        let (mut gpu, mut memory) = gpu_with_late_texture_copy_surface(input + 144);
+        gpu.texture_copy(&mut memory, input, output, 64, 2 | (1 << 16), 1 | (1 << 16));
+        let mut red = [0; 4];
+        ColorFormat::Rgba8.encode([255, 0, 0, 255], &mut red);
+        let mut expected = vec![0; 128];
+        expected[96..112].copy_from_slice(&red.repeat(4));
+        for (pixel, (actual, expected)) in memory.0[output as usize..output as usize + 128]
+            .chunks_exact(4).zip(expected.chunks_exact(4)).enumerate()
+        {
+            assert_eq!(actual, expected, "late GPU source/gap pixel {pixel}");
+        }
+    }
+
+    // CodexAstraUlt: A zero-valued late destination write equals the image's
+    // old shadow, so a missed synchronization would let later readback erase
+    // it. Preserve both the copy's bytes and the producer pixels around them.
+    #[cfg(feature = "vulkan")]
+    #[test]
+    fn strided_texture_copy_synchronizes_late_gpu_destination_bytes() {
+        let (input, output) = (0x1000, 0x4000);
+        let surface = output + 144;
+        let (mut gpu, mut memory) = gpu_with_late_texture_copy_surface(surface);
+        gpu.texture_copy(&mut memory, input, output, 64, 1 | (1 << 16), 2 | (1 << 16));
+        gpu.sync_memory(&mut memory, surface, 256);
+        let mut red = [0; 4];
+        ColorFormat::Rgba8.encode([255, 0, 0, 255], &mut red);
+        let mut expected = red.repeat(64);
+        expected[..16].fill(0);
+        for (pixel, (actual, expected)) in memory.0[surface as usize..surface as usize + 256]
+            .chunks_exact(4).zip(expected.chunks_exact(4)).enumerate()
+        {
+            assert_eq!(actual, expected, "late destination/readback pixel {pixel}");
+        }
     }
 
     // CodexAstraUlt: A real Vulkan renderer with no matching cached source

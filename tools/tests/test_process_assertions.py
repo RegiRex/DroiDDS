@@ -7,6 +7,7 @@ import sys
 import unittest
 from unittest import mock
 
+import process_assertions
 from process_assertions import assert_process_stopped
 
 
@@ -41,6 +42,40 @@ class ProcessAssertionTests(unittest.TestCase):
             with self.subTest(error=error), mock.patch.object(Path, "read_text", side_effect=error):
                 with self.assertRaises(error):
                     assert_process_stopped(self, 123)
+
+    # CodexAstraUlt: Deterministic observations cover the signal-to-exit gap
+    # without relying on scheduler load or accepting a live state as success.
+    def test_runnable_exit_transition_must_reach_zombie(self):
+        with mock.patch.object(Path, "read_text", side_effect=[
+                "123 (exiting child) R 1 2 3", "123 (exiting child) R 1 2 3",
+                "123 (exiting child) Z 1 2 3"]) as read, \
+                mock.patch.object(process_assertions.time, "monotonic", side_effect=[0, 0.1, 0.2]), \
+                mock.patch.object(process_assertions.time, "sleep") as sleep:
+            assert_process_stopped(self, 123)
+        self.assertEqual(read.call_count, 3)
+        self.assertEqual(sleep.call_args_list, [mock.call(0.01), mock.call(0.01)])
+
+    # CodexAstraUlt: The adopter can reap an orphan between observations too;
+    # the same narrow disappearance exceptions apply after a live-state read.
+    def test_runnable_exit_transition_may_disappear(self):
+        with mock.patch.object(Path, "read_text", side_effect=[
+                "123 (exiting child) R 1 2 3", FileNotFoundError]) as read, \
+                mock.patch.object(process_assertions.time, "monotonic", side_effect=[0, 0.25]), \
+                mock.patch.object(process_assertions.time, "sleep") as sleep:
+            assert_process_stopped(self, 123)
+        self.assertEqual(read.call_count, 2)
+        sleep.assert_called_once_with(0.01)
+
+    # CodexAstraUlt: Repeated live observations cannot restart or extend the
+    # fixed deadline. The final state and PID remain visible on failure.
+    def test_persistent_live_state_fails_at_original_deadline(self):
+        with mock.patch.object(Path, "read_text", return_value="123 (live child) R 1 2 3") as read, \
+                mock.patch.object(process_assertions.time, "monotonic", side_effect=[0, 0.4, 0.8, 1.0]), \
+                mock.patch.object(process_assertions.time, "sleep") as sleep:
+            with self.assertRaisesRegex(AssertionError, "descendant 123 is still live.*R"):
+                assert_process_stopped(self, 123)
+        self.assertEqual(read.call_count, 3)
+        self.assertEqual(sleep.call_count, 2)
 
     def test_actual_running_child_is_rejected(self):
         # CodexAstraUlt: Explicit readiness establishes that this original child

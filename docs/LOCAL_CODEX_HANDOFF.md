@@ -1,10 +1,17 @@
 # Local Dark Moon Native/CPU performance handoff
 
+<!-- CodexAstraUlt: Supersede the old packaging target while retaining its source/artifact history. -->
+**Current follow-up: 0.0.8-preview.9/code 19.** Read the
+[renderer audit/build record](builds/0.0.8-renderer-ownership-audit.md).
+Cloud/package/publication gates are pending; begin the private repackaging task
+below only after that record confirms they pass. Reuse the retained title builds
+and signer. Every new Thor/ADB batch still requires fresh explicit owner approval.
+
 <!-- CodexAstraUlt: Point future batches to verified remote evidence and the owner's completed local cleanup. -->
 **Storage update, 2026-11-20:** [cleanup is complete](host-tests/local-cleanup-2026-11-20.md). Local run directories retain summaries; obsolete raw data, chat exports, diagnostic targets and private APK copies were removed. Use the [verified report archive](host-tests/archived-local-reports-2026-11-20.md) and [package identity ledger](host-tests/local-artifact-ledger.csv). The owner retained preparation and both completed title builds for reuse. Follow [the immediate cleanup policy](HOST_SETUP_CLEANUP.md) after future batches.
 
 <!-- CodexAstraUlt: Point a resumed session to the owner-requested local save locations and completed code17 evidence before the historical packaging handoff below. -->
-**Continuation update, 2026-11-09:** code 17 testing and verified report publication are complete. Start with [the saved local session locator](LOCAL_SESSION_CONTINUATION.md) for the retained resume summary. Do not repeat completed code 17 packaging/testing merely to resume. The code 18 handoff below is a separate new batch. Every new Thor/ADB batch still requires fresh explicit owner approval.
+**Continuation update, 2026-11-09:** code 17 testing and verified report publication are complete. Start with [the saved local session locator](LOCAL_SESSION_CONTINUATION.md) for the retained resume summary. Do not repeat completed code 17 packaging/testing merely to resume. The code 19 follow-up below is a separate new batch. Every new Thor/ADB batch still requires fresh explicit owner approval.
 
 <!-- CodexAstraUlt: Hand off verified code 18 cloud work while preserving
 completed code 17 evidence and the unperformed new private device qualification. -->
@@ -13,7 +20,7 @@ passed local/runtime/package and hosted main checks at `9296010`, with tag
 publication and independent download verification at `1c7fffa`. Preserve its
 [build record](builds/0.0.8-transfer-followup.md) and completed device report.
 
-Current candidate: **[preview.8/code 18](https://github.com/RegiRex/DroiDDS/releases/tag/v0.0.8-preview.8)**,
+Previous published candidate: **[preview.8/code 18](https://github.com/RegiRex/DroiDDS/releases/tag/v0.0.8-preview.8)**,
 published and independently verified. Its immutable NativeReadback profile
 removes unused upright/screen captures for the title frontend's native-byte
 consumer, retaining native capture/sync/submission and default scaled/direct
@@ -23,8 +30,8 @@ runtime, retained-library APK, independent bundle and hosted main checks pass at
 pass at `d1d70ac`. Read the
 [verified build record](builds/0.0.8-native-readback-followup.md).
 The new Thor check is **unperformed**, with no handheld gain established.
-Repackage the retained ARM64 library and prepare a compatible update before
-requesting the owner's explicit approval for any Thor/ADB access. The
+The current code 19 follow-up reuses that retained ARM64 library after its
+cloud gates pass, before requesting explicit approval for any Thor/ADB access. The
 [native Android architecture investigation](NATIVE_ANDROID_DIRECTION.md) stages
 GPU resource/graphics work while preserving AOT, title ABI and completed libraries.
 
@@ -70,10 +77,11 @@ approved bounded testing and direct diagnostic delivery. -->
 ```text
 Safely update RegiRex/DroiDDS to current main, preserving local work.
 Follow “Current Dark Moon repackaging and audio test” in docs/ANDROID_TITLE_BUILD.md.
-Read the verified preview.8 build record before repackaging.
+Read docs/builds/0.0.8-renderer-ownership-audit.md and confirm its cloud and
+publication gates pass before repackaging.
 Reuse recorded tools, preparation, completed ARM64 compilation and owner signing
 profile. Repackage only, keeping the same package/certificate and a code above
-the last verified installation, at least 18. Use prior records before connecting.
+the last verified installation, at least 19. Use prior records before connecting.
 Preserve imports, saves, both completed title builds, local continuation files
 and all previous reports.
 

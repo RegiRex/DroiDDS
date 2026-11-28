@@ -1,5 +1,13 @@
 # DroidDS implementation queue
 
+<!-- CodexAstraUlt: Prioritize the reproduced ownership defects and their cloud gates before another private run. -->
+**Current work: qualify 0.0.8-preview.9/code 19.** The
+[renderer ownership audit](builds/0.0.8-renderer-ownership-audit.md) fixes stale
+texture sources, incomplete strided synchronization and failed-operation resource
+ownership. Final cloud/package/publication gates are pending. Preserve the CPU
+reference and title ABI; GPU pipeline compatibility and broader GPU-resident
+memory remain separate work. No device speed or memory-leak claim follows yet.
+
 <!-- CodexAstraUlt: Publish verified preview.8 cloud work while preserving
 completed device evidence and the owner's explicit new-device approval boundary. -->
 The published candidate is **[0.0.8-preview.8/code 18](https://github.com/RegiRex/DroiDDS/releases/tag/v0.0.8-preview.8)**.
@@ -66,10 +74,10 @@ that cost. No unchanged code 17 test or GPU-vertex retry is justified.
 
 <!-- CodexAstraUlt: Complete cloud gates and a compatible package before the
 owner's explicit stop-and-wait decision for each new device batch. -->
-With preview.8's cloud gates verified, reuse recorded tools, both completed
+After preview.9's cloud/package/publication gates pass, reuse recorded tools, both completed
 521-object target builds/libraries, preparation and owner signer. Repackage with
 the same package/certificate and a code above the last verified installation and
-at least 18, preserving imports, saves, local continuation data and reports.
+at least 19, preserving imports, saves, local continuation data and reports.
 Before any new Thor/ADB connection or device-work batch, including discovery,
 export, installation and testing, **signal the owner and stop until explicit
 approval**. Follow the

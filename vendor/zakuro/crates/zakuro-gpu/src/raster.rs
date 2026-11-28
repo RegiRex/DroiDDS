@@ -2574,7 +2574,7 @@ fn rasterize<M: GpuMemory>(registers: &[u32], memory: &mut M, resources: &mut Re
     #[cfg(feature = "vulkan")]
     if let Some(hardware) = resources.hardware.as_mut() {
         for (unit, drawn) in drawn.iter_mut().enumerate() {
-            *drawn = drawn_texture(registers, memory, unit).filter(|texture| hardware.holds(texture));
+            *drawn = drawn_texture(registers, memory, unit).filter(|texture| hardware.holds(memory, texture));
             if let Some(texture) = drawn {
                 past[unit] = !hardware.covers(texture);
                 continue;
@@ -4220,8 +4220,8 @@ mod tests {
         // a texture of those rows is copied from the shorter buffer on the
         // GPU, one over both comes from memory
         let texture = |height| DrawnTexture { addr: COLOR, width: 8, height, format: ColorFormat::Rgba8 };
-        assert!(hardware.holds(&texture(8)));
-        assert!(!hardware.holds(&texture(16)));
+        assert!(hardware.holds(&mut memory, &texture(8)));
+        assert!(!hardware.holds(&mut memory, &texture(16)));
         let transfer = hardware::Transfer {
             input: COLOR,
             output: OUTPUT,
@@ -4265,7 +4265,7 @@ mod tests {
             ColorFormat::Rgba8.encode([0, 255, 0, 255], &mut green);
             memory.write(COLOR, &green.repeat(64));
             let texture = DrawnTexture { addr: COLOR, width: 8, height: 8, format: ColorFormat::Rgba8 };
-            assert!(!hardware.holds(&texture), "the texture comes from memory");
+            assert!(!hardware.holds(&mut memory, &texture), "the texture comes from memory");
             // the rest of the drawing comes down, and the buffer is used again
             hardware.sync(&mut memory, COLOR + 256, 256).unwrap();
             let transfer = hardware::Transfer {

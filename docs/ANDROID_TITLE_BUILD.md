@@ -1,5 +1,12 @@
 # Build an Android title candidate
 
+<!-- CodexAstraUlt: The next package target follows the ownership audit; retain the previous verified release as history. -->
+**Current development target: 0.0.8-preview.9/code 19.** The
+[renderer audit/build record](builds/0.0.8-renderer-ownership-audit.md) tracks
+pending cloud/package/publication gates. The current private follow-up begins
+only after those gates pass. Its fixes preserve the generated-title ABI and
+reuse both completed title builds; no Thor gain is established.
+
 <!-- CodexAstraUlt: Publish verified preview.8 cloud gates while preserving
 published history and the owner's explicit new-device approval boundary. -->
 The published candidate is **[0.0.8-preview.8/code 18](https://github.com/RegiRex/DroiDDS/releases/tag/v0.0.8-preview.8)**.
@@ -42,9 +49,9 @@ the same generated-title ABI. No unchanged code 17 run is needed.
 
 <!-- CodexAstraUlt: Keep this established anchor and verified cloud status;
 prepare the compatible package before the owner's next connection decision. -->
-Preview.8's cloud correctness, benchmark, package and publication checks and
-independent public-download verification pass. Repackage the retained title
-library using recorded tools and the same owner signer. Further Thor GPU tests
+Preview.9's final cloud/package/publication gates are pending in the audit
+record. After they pass, repackage the retained title library using recorded
+tools and the same owner signer. Further Thor GPU tests
 and audio-perfection work remain deferred. The new Thor test is unperformed;
 the eventual approved test keeps **Native guest execution, CPU vertex shaders
 and Vulkan 1×**. Automatic stays the ordinary default.
@@ -62,7 +69,7 @@ Reuse the successful tool environment, private preparation, completed ARM64
 compilation directory containing `compiled-manifest.json`, and owner signing
 profile. Source the existing environment in each build shell. Use a fresh private
 package output with a version code **above the last verified installation and at
-least 18**. The retained title needs only this packaging command:
+least 19**. The retained title needs only this packaging command:
 
 ```bash
 python3 tools/build_android_title.py \
@@ -108,10 +115,11 @@ approved bounded testing and direct diagnostic delivery. -->
 ```text
 Safely update RegiRex/DroiDDS to current main, preserving local work.
 Follow “Current Dark Moon repackaging and audio test” in docs/ANDROID_TITLE_BUILD.md.
-Read the verified preview.8 build record before repackaging.
+Read docs/builds/0.0.8-renderer-ownership-audit.md and confirm its cloud and
+publication gates pass before repackaging.
 Reuse recorded tools, preparation, completed ARM64 compilation and owner signing
 profile. Repackage only, keeping the same package/certificate and a code above
-the last verified installation, at least 18. Use prior records before connecting.
+the last verified installation, at least 19. Use prior records before connecting.
 Preserve imports, saves, both completed title builds, local continuation files
 and all previous reports.
 
@@ -368,7 +376,7 @@ python3 tools/prepare_private_title.py \
 
 Set `DROIDDS_PREPARATION` to that original preparation, choose fresh ARM64/package
 outputs, and run the ARM64 compilation command above. The current development
-package targets preview.8/code 18; reproducing published code 17 requires its
+package targets preview.9/code 19; reproducing published code 18 requires its
 release tag and recorded version. Package the original:
 
 ```bash
@@ -378,7 +386,7 @@ python3 tools/build_android_title.py \
   --output "$DROIDDS_PACKAGE" \
   --sdk "$DROIDDS_SDK" \
   --java-home "$DROIDDS_JAVA" \
-  --version-code 18 \
+  --version-code 19 \
   --diagnostic-signing --diagnostic-fixture homebrew
 ```
 

@@ -1,5 +1,12 @@
 # DroidDS delivery roadmap
 
+<!-- CodexAstraUlt: Advance the current work item without promoting pending gates or replacing historical evidence. -->
+**Current development candidate: 0.0.8-preview.9/code 19.** The
+[renderer ownership audit](builds/0.0.8-renderer-ownership-audit.md) implements
+reproduced visibility and failure-path corrections. Final cloud, package and
+publication gates are pending. This does not close the playable 0.0.8 or 0.1.0
+qualification gates; speed, sustained memory and reliable audio still need evidence.
+
 <!-- CodexAstraUlt: The owner prioritizes completing the Android product path
 in the cloud before further isolated private traces, and targets a first beta. -->
 The public title-player candidate is
@@ -166,10 +173,10 @@ prerequisite for implementing them. Follow the concrete
 [Android implementation contract](ANDROID_TITLE_CONTRACT.md). Consolidate the
 next local batch around [repackaging the completed ARM64 library](ANDROID_TITLE_BUILD.md#current-dark-moon-repackaging-and-audio-test),
 preserving the owner signing identity and existing reports. The code 17 run is
-complete; do not repeat it unchanged. Preview.8's cloud correctness, package,
-publication and independent public-download gates pass. Reuse the completed
+complete; do not repeat it unchanged. After preview.9's cloud correctness, package,
+publication and independent public-download gates pass, reuse the completed
 title library and recorded tools/signer, preparing a compatible package with a
-code above the last verified installation and at least 18 before requesting
+code above the last verified installation and at least 19 before requesting
 device access.
 
 <!-- CodexAstraUlt: Preserve the explicit owner approval boundary for every new
@@ -470,10 +477,10 @@ gates; public fixture progress must not silently close the private baseline. -->
    sustained-memory work.
 3. Preserve both completed Dark Moon target builds and all separate code 11–17
    reports. Code 17 testing is complete and shows no eligible tiled transfers or
-   speed gain. Preview.8's correctness/runtime/APK/bundle, hosted publication
-   and independent public-download gates pass; its new Thor test is unperformed.
-   Repackage the retained library with recorded tools and existing signer,
-   with a code above the last verified installation and at least 18. Use prior
+   speed gain. Preview.9's cloud/package/publication gates are pending; its
+   new Thor test is unperformed. After those gates pass, repackage the retained
+   library with recorded tools and existing signer, with a code above the last
+   verified installation and at least 19. Use prior
    build records, then **signal the owner and STOP until explicit approval** before
    any Thor/ADB connection, discovery, export, installation or testing.
    After approval, run one comparable Native/CPU, Vulkan 1× menu test. Match A

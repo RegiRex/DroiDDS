@@ -792,8 +792,9 @@ struct Local {
 struct Copied {
     image: Image,
     surface: usize,
-    /// the surface's generation when it was copied.
-    generation: u64,
+    // CodexAstraUlt: None retains ownership of an allocated image whose copy
+    // has not completed recording. Failed work must never become a cache hit.
+    generation: Option<u64>,
     /// the texture as memory held it, for the rows past the surface when
     /// it reaches past its last row.
     memory: Option<Arc<[[u8; 4]]>>,
@@ -4708,9 +4709,16 @@ impl Hardware {
     /// cleared of it hold what memory held then, when memory may have
     /// changed there since, or another surface drew over them, the texture
     /// comes from memory once what was drawn is written back.
-    pub(crate) fn holds(&self, texture: &DrawnTexture) -> bool {
+    pub(crate) fn holds<M: GpuMemory>(&self, memory: &mut M, texture: &DrawnTexture) -> bool {
         let Some((index, row)) = self.texture_source(texture) else { return false };
         let surface = &self.surfaces[index];
+        // CodexAstraUlt: A covering image need not own every requested byte.
+        // Include the CPU tail past its last row when checking other GPU owners.
+        let Some(length) = texture.width.checked_mul(texture.height).and_then(|pixels| pixels.checked_mul(surface.kind.bytes())) else { return false };
+        if texture.addr.checked_add(length).is_none()
+            || self.surfaces.iter().enumerate().any(|(i, other)| i != index && other.dirty_overlaps(texture.addr, length)) {
+            return false;
+        }
         let changed = surface.cleared.is_some_and(|(from, to)| {
             let (from, to) = (from.max(row), to.min(row + texture.height));
             let at = surface.addr + from * surface.row_bytes();
@@ -4721,7 +4729,37 @@ impl Hardware {
         // nor where a fill wrote over what it drew
         let row_bytes = surface.row_bytes();
         let stale = surface.stale.is_some_and(|(from, to)| from < (row + texture.height) * row_bytes && row * row_bytes < to);
-        surface.dirty.is_some() && !changed && !stale
+        let Some((dirty_from, dirty_to)) = surface.dirty else { return false };
+        if changed || stale {
+            return false;
+        }
+        // CodexAstraUlt: CPU writes outside the dirty-row guard do not clear
+        // checked. Verify only requested clean rows against their upload shadow;
+        // unchanged rows retain the GPU copy without a submission or readback.
+        let end = (row + texture.height).min(surface.height);
+        [(row, end.min(dirty_from)), (row.max(dirty_to), end)].into_iter().all(|(from, to)| {
+            if from >= to {
+                return true;
+            }
+            let range = (from * row_bytes) as usize..(to * row_bytes) as usize;
+            let address = surface.addr + range.start as u32;
+            if let Some(bytes) = memory.slice(address, range.len()) {
+                return surface.shadows(range, bytes);
+            }
+            // CodexAstraUlt: Scattered memory uses a fixed stack buffer. 768
+            // preserves pixel alignment for every supported 2/3/4-byte format.
+            let mut scratch = [0u8; 768];
+            let mut offset = range.start;
+            while offset < range.end {
+                let count = (range.end - offset).min(scratch.len());
+                memory.read(surface.addr + offset as u32, &mut scratch[..count]);
+                if !surface.shadows(offset..offset + count, &scratch[..count]) {
+                    return false;
+                }
+                offset += count;
+            }
+            true
+        })
     }
 
     /// the image of a texture copied from the surface it is part of, copied
@@ -4756,15 +4794,18 @@ impl Hardware {
                 (Some(kept), Some(now)) => Arc::ptr_eq(kept, now),
                 (kept, now) => kept.is_none() && now.is_none(),
             };
-            if copy.surface == source && copy.generation == generation && same_memory {
+            if copy.surface == source && copy.generation == Some(generation) && same_memory {
                 return Ok(copy.image.view);
             }
+            // CodexAstraUlt: A refresh can partially record work before failing;
+            // neither the new contents nor the previous identity remains valid.
+            copy.generation = None;
         }
         if !self.copies(twin).contains_key(texture) {
             let usage = vk::ImageUsageFlags::SAMPLED | vk::ImageUsageFlags::STORAGE | vk::ImageUsageFlags::TRANSFER_DST;
             self.end_rendering();
             let image = self.image(texture.width * self.scale, texture.height * self.scale, COLOR_FORMAT, usage, vk::ImageAspectFlags::COLOR)?;
-            self.copies(twin).insert(*texture, Copied { image, surface: source, generation, memory: None, used: batch, idle_used: idle_epoch });
+            self.copies(twin).insert(*texture, Copied { image, surface: source, generation: None, memory: None, used: batch, idle_used: idle_epoch });
         }
         let (view, image) = (self.copies(twin)[texture].image.view, self.copies(twin)[texture].image.image);
         if memory.is_some() {
@@ -4817,7 +4858,7 @@ impl Hardware {
         let (batch, idle_epoch) = (self.batch, self.cache_epoch);
         if let Some(copy) = self.copies(twin).get_mut(texture) {
             copy.surface = source;
-            copy.generation = generation;
+            copy.generation = Some(generation);
             copy.memory = memory;
             copy.used = batch;
             copy.idle_used = idle_epoch;
@@ -5368,7 +5409,12 @@ impl Hardware {
                         .bindings(&bindings),
                     None,
                 )
-                .map_err(vk_error("create a descriptor set layout"))?;
+                .map_err(|error| {
+                    // CodexAstraUlt: Construction has no owning Compute yet;
+                    // release every successful predecessor on a failed stage.
+                    self.device.destroy_shader_module(shader, None);
+                    vk_error("create a descriptor set layout")(error)
+                })?;
             let set_layouts = [set_layout];
             let ranges = [vk::PushConstantRange::default().stage_flags(vk::ShaderStageFlags::COMPUTE).size(push)];
             let layout = self
@@ -5377,7 +5423,11 @@ impl Hardware {
                     &vk::PipelineLayoutCreateInfo::default().set_layouts(&set_layouts).push_constant_ranges(&ranges),
                     None,
                 )
-                .map_err(vk_error("create a pipeline layout"))?;
+                .map_err(|error| {
+                    self.device.destroy_descriptor_set_layout(set_layout, None);
+                    self.device.destroy_shader_module(shader, None);
+                    vk_error("create a pipeline layout")(error)
+                })?;
             let stage = vk::PipelineShaderStageCreateInfo::default()
                 .stage(vk::ShaderStageFlags::COMPUTE)
                 .module(shader)
@@ -5386,7 +5436,17 @@ impl Hardware {
             let pipeline = self
                 .device
                 .create_compute_pipelines(self.pipeline_cache, &[info], None)
-                .map_err(|(_, error)| format!("could not create a pipeline, {error}"))?[0];
+                .map_err(|(partial, error)| {
+                    // CodexAstraUlt: Vulkan may return owned partial handles
+                    // even on failure. They must go before their dependencies.
+                    for pipeline in partial {
+                        self.device.destroy_pipeline(pipeline, None);
+                    }
+                    self.device.destroy_pipeline_layout(layout, None);
+                    self.device.destroy_descriptor_set_layout(set_layout, None);
+                    self.device.destroy_shader_module(shader, None);
+                    format!("could not create a pipeline, {error}")
+                })?[0];
             Ok(Compute { shader, set_layout, layout, pipeline })
         }
     }
@@ -5417,8 +5477,17 @@ impl Hardware {
                 .create_buffer(&vk::BufferCreateInfo::default().size(size).usage(usage).sharing_mode(vk::SharingMode::EXCLUSIVE), None)
                 .map_err(vk_error("create a buffer"))?;
             let requirements = self.device.get_buffer_memory_requirements(buffer);
-            let (memory, _) = self.allocate(requirements, vk::MemoryPropertyFlags::DEVICE_LOCAL)?;
-            self.device.bind_buffer_memory(buffer, memory, 0).map_err(vk_error("bind buffer memory"))?;
+            // CodexAstraUlt: Keep failed depth staging allocations out of the
+            // live cache and release the already-created buffer and memory.
+            let (memory, _) = self.allocate(requirements, vk::MemoryPropertyFlags::DEVICE_LOCAL).map_err(|error| {
+                self.device.destroy_buffer(buffer, None);
+                error
+            })?;
+            self.device.bind_buffer_memory(buffer, memory, 0).map_err(|error| {
+                self.device.destroy_buffer(buffer, None);
+                self.device.free_memory(memory, None);
+                vk_error("bind buffer memory")(error)
+            })?;
             self.samples = Some(Local { buffer, memory, size });
             Ok(buffer)
         }
@@ -5599,18 +5668,22 @@ impl Hardware {
 
     /// waits for the oldest batch in flight and frees what it used.
     fn retire_oldest(&mut self) -> Result<(), String> {
-        let Some(mut frame) = self.in_flight.pop_front() else { return Ok(()) };
+        // CodexAstraUlt: Keep ownership and retirement eligibility unchanged
+        // until the wait and resets succeed. Reset the fence last so a failed
+        // command reset cannot leave a retry waiting on an unsignaled fence.
+        let Some(frame) = self.in_flight.front() else { return Ok(()) };
+        let (fence, commands) = (frame.fence, frame.commands);
         // SAFETY: the fence belongs to the batch, and the command buffer is
         // reset only once the GPU is done with it
         unsafe {
-            self.device.wait_for_fences(&[frame.fence], true, u64::MAX).map_err(vk_error("wait for the GPU"))?;
-            self.device.reset_fences(&[frame.fence]).map_err(vk_error("reset a fence"))?;
+            self.device.wait_for_fences(&[fence], true, u64::MAX).map_err(vk_error("wait for the GPU"))?;
             self.device
-                .reset_command_buffer(frame.commands, vk::CommandBufferResetFlags::empty())
+                .reset_command_buffer(commands, vk::CommandBufferResetFlags::empty())
                 .map_err(vk_error("reset a command buffer"))?;
+            self.device.reset_fences(&[fence]).map_err(vk_error("reset a fence"))?;
         }
+        let mut frame = self.in_flight.pop_front().expect("the owned front batch was retired above");
         let batch = frame.pending.take();
-        self.add_times(frame.commands)?;
         self.free.push(frame);
         // the buffers pictures were uploaded from in it
         if let Some(batch) = batch {
@@ -5628,7 +5701,9 @@ impl Hardware {
                 self.read_picture(index)?;
             }
         }
-        Ok(())
+        // CodexAstraUlt: Optional query failure must not orphan completed
+        // resources or make a reset retry count the same batch twice.
+        self.add_times(commands)
     }
 
     /// writes the given surfaces back to guest memory, from their captures
@@ -6176,6 +6251,11 @@ fn pick(instance: &ash::Instance) -> Result<(vk::PhysicalDevice, u32), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // CodexAstraUlt: Keep authored ownership/visibility regressions beside the
+    // renderer while sharing its small original-memory test helpers.
+    include!("hardware/visibility_tests.rs");
+    include!("hardware/lifetime_tests.rs");
 
     // CodexAstraUlt: Tiny authored memory keeps transfer/cache qualification
     // independent of private titles, rendering scenes and device timing.
