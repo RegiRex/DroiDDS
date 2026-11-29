@@ -1,4 +1,4 @@
-//! From a title's file to its recompiled code.
+//! FableOne: From a title's file to its recompiled code.
 
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -8,16 +8,16 @@ use recomp3ds::{discover, Mods};
 
 use crate::{compile, Arch, Image, Progress};
 
-/// What recompiling a title took, besides the image.
+/// FableOne: What recompiling a title took, besides the image.
 #[derive(Debug, Clone, Copy)]
 pub struct Timing {
-    /// Reading the title and finding its functions.
+    /// FableOne: Reading the title and finding its functions.
     pub discovery: Duration,
-    /// Generating and linking the machine code.
+    /// FableOne: Generating and linking the machine code.
     pub compilation: Duration,
 }
 
-/// Recompiles the executable of the title in a file. Its modules, which a
+/// FableOne: Recompiles the executable of the title in a file. Its modules, which a
 /// title loads wherever it likes while it runs, stay with the interpreter
 /// for now.
 pub fn recompile(
@@ -41,7 +41,7 @@ pub fn recompile(
     Ok((image, Timing { discovery, compilation: started.elapsed() }))
 }
 
-/// Recompiles a title into a file, which appears under its name only once
+/// FableOne: Recompiles a title into a file, which appears under its name only once
 /// it is complete.
 pub fn recompile_to(
     rom: &Path,

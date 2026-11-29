@@ -1,4 +1,4 @@
-//! Recompiles a title from the command line and says what it took, for
+//! FableOne: Recompiles a title from the command line and says what it took, for
 //! measuring the recompiler on a development machine. The app does the same
 //! through the library.
 

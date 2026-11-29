@@ -11,7 +11,7 @@ publish.workspace = true
 # ordinary CPU/unit builds do not silently substitute a software GPU claim.
 [features]
 vulkan-tests = []
-# DroiDDS: games opened from the library, running code recompiled on the
+# FableOne: games opened from the library, running code recompiled on the
 # device. Off for the older per-title player, whose packaging admits no code
 # generator.
 recompiler = ["dep:droidds-recompiler"]

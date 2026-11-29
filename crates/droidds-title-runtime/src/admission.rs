@@ -320,7 +320,7 @@ fn bind(system: &mut System, manifest: &Manifest) -> Result<(), String> {
     Ok(())
 }
 
-/// DroiDDS: Loads a game from the library. The recompiled image is checked
+/// FableOne: Loads a game from the library. The recompiled image is checked
 /// against the code actually mapped before any of it can run: it has to be for
 /// this title, made from exactly these bytes, by this recompiler, for this
 /// processor. Anything else is turned down and the caller recompiles.
@@ -382,7 +382,7 @@ pub(crate) fn load_game(
         .memory
         .install_base_code_fence(text.address, text.num_pages * 4096)?;
     let loaded = image.load().map_err(|_| "title_code_image_not_loadable")?;
-    // SAFETY: the session keeps the loaded code for longer than the system
+    // FableOne: SAFETY: the session keeps the loaded code for longer than the system
     // that holds this library
     let linked = unsafe { loaded.linked(program_id) };
     let mut library = zakuro_core::recompiled::Library::linked(&linked)

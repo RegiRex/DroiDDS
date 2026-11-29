@@ -877,7 +877,7 @@ fn generic_session_delivers_original_pixels_audio_and_input_on_both_cpu_routes()
     assert_eq!(final_states, vec![homebrew::fixture::CHECKPOINT; 2]);
 }
 
-/// DroiDDS: The same title through the library's way in: no manifest and no C
+/// FableOne: The same title through the library's way in: no manifest and no C
 /// compiler, the code recompiled here by droidds-recompiler and kept in a
 /// file. Pixels, sound and input have to come out as they do interpreted.
 #[cfg(feature = "recompiler")]
@@ -905,7 +905,7 @@ fn a_game_recompiled_on_this_machine_plays_like_the_interpreted_one() {
     }
     assert_eq!(final_states, vec![homebrew::fixture::CHECKPOINT; 2]);
 
-    // code made from other bytes is turned down before any of it runs
+    // FableOne: code made from other bytes is turned down before any of it runs
     let mut other = image.clone();
     other.code_hash ^= 1;
     fs::write(&code, other.to_bytes()).unwrap();
@@ -921,7 +921,7 @@ fn a_game_recompiled_on_this_machine_plays_like_the_interpreted_one() {
 }
 
 /// CodexAstraUlt: One route of the original title: idle frames, then input.
-/// DroiDDS: shared between the ways a session can be opened.
+/// FableOne: shared between the ways a session can be opened.
 fn original_route(mut session: Session, native: bool) -> u32 {
     {
         let idle = four_frames(&mut session, InputState::default());

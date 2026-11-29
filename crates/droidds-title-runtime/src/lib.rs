@@ -47,14 +47,14 @@ pub struct Slice {
     pub exited: bool,
 }
 
-/// DroiDDS: The recompiled code a session keeps alive, which only the library's
+/// FableOne: The recompiled code a session keeps alive, which only the library's
 /// way in ever has.
 #[cfg(feature = "recompiler")]
 type Code = droidds_recompiler::Loaded;
 #[cfg(not(feature = "recompiler"))]
 type Code = std::convert::Infallible;
 
-/// DroiDDS: What a game opened from the library needs, with no manifest and no
+/// FableOne: What a game opened from the library needs, with no manifest and no
 /// library built on another machine. `code` is the image the recompiler
 /// made for this title on this device; without it the interpreter runs
 /// everything.
@@ -67,7 +67,7 @@ pub struct GameOptions<'a> {
     pub vertex_shading: VertexShading,
 }
 
-/// DroiDDS: What a report says a session ran, whichever way it was opened.
+/// FableOne: What a report says a session ran, whichever way it was opened.
 struct Identity {
     program_id: String,
     manifest_sha256: String,
@@ -77,7 +77,7 @@ struct Identity {
 
 pub struct Session {
     system: System,
-    // DroiDDS: dropped after the system, whose library points into it
+    // FableOne: dropped after the system, whose library points into it
     _code: Option<Code>,
     identity: Identity,
     native: bool,
@@ -159,7 +159,7 @@ impl Session {
         )
     }
 
-    /// DroiDDS: Opens a game from the library: the title's own file, the code
+    /// FableOne: Opens a game from the library: the title's own file, the code
     /// recompiled for it on this device, and where its saves live.
     #[cfg(feature = "recompiler")]
     pub fn open_game(options: GameOptions<'_>) -> Result<Self, String> {

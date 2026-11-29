@@ -1,4 +1,4 @@
-//! Recompiles a 3DS title's ARM and Thumb code straight into native machine
+//! FableOne: Recompiles a 3DS title's ARM and Thumb code straight into native machine
 //! code, with no C compiler in between, so it can run on the device that
 //! plays the game.
 //!
@@ -36,7 +36,7 @@ use recomp3ds::discover::{Analysis, Function, Mode, Program};
 
 pub use exec::Loaded;
 
-/// The processor an image's code is for.
+/// FableOne: The processor an image's code is for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Arch {
     Aarch64,
@@ -44,7 +44,7 @@ pub enum Arch {
 }
 
 impl Arch {
-    /// The one this program runs on, if images can be made for it.
+    /// FableOne: The one this program runs on, if images can be made for it.
     pub fn host() -> Option<Arch> {
         if cfg!(target_arch = "aarch64") {
             Some(Arch::Aarch64)
@@ -81,49 +81,49 @@ fn target(arch: Arch) -> Result<OwnedTargetIsa, String> {
     isa::lookup(triple).map_err(|e| e.to_string())?.finish(settings::Flags::new(flags)).map_err(|e| e.to_string())
 }
 
-/// What a compilation did.
+/// FableOne: What a compilation did.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Stats {
-    /// Guest functions compiled.
+    /// FableOne: Guest functions compiled.
     pub functions: u32,
-    /// Guest instructions in them.
+    /// FableOne: Guest instructions in them.
     pub instructions: u32,
-    /// Those left to the interpreter one at a time.
+    /// FableOne: Those left to the interpreter one at a time.
     pub interpreted: u32,
 }
 
-/// Raised whenever the code this crate generates changes, so images made
+/// FableOne: Raised whenever the code this crate generates changes, so images made
 /// by an older recompiler are made again rather than run.
 pub const REVISION: u32 = 1;
 
-/// The hash an image carries of the code it was made from, 64-bit FNV-1a,
+/// FableOne: The hash an image carries of the code it was made from, 64-bit FNV-1a,
 /// which a host compares with the code it is about to run.
 pub fn code_hash(bytes: &[u8]) -> u64 {
     bytes.iter().fold(0xCBF2_9CE4_8422_2325, |hash, &byte| (hash ^ byte as u64).wrapping_mul(0x0100_0000_01B3))
 }
 
-/// A title's code, recompiled for one processor.
+/// FableOne: A title's code, recompiled for one processor.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Image {
     pub arch: Arch,
-    /// The title the code belongs to, zero when nobody said.
+    /// FableOne: The title the code belongs to, zero when nobody said.
     pub program_id: u64,
-    /// [`code_hash`] of the text segment the code was made from.
+    /// FableOne: [`code_hash`] of the text segment the code was made from.
     pub code_hash: u64,
-    /// Machine code, position independent.
+    /// FableOne: Machine code, position independent.
     pub code: Vec<u8>,
-    /// Every guest address execution can enter at, bit 0 set for Thumb, with
+    /// FableOne: Every guest address execution can enter at, bit 0 set for Thumb, with
     /// the offset in `code` of the function that runs it, sorted by address.
     pub entries: Vec<(u32, u32)>,
     pub stats: Stats,
 }
 
 const MAGIC: &[u8; 8] = b"DDSAOT\x01\0";
-/// The magic, eight words and the two identities.
+/// FableOne: The magic, eight words and the two identities.
 const HEADER: usize = 56;
 
 impl Image {
-    /// The image as the bytes of a file.
+    /// FableOne: The image as the bytes of a file.
     pub fn to_bytes(&self) -> Vec<u8> {
         let mut bytes = Vec::with_capacity(HEADER + self.entries.len() * 8 + self.code.len());
         bytes.extend_from_slice(MAGIC);
@@ -149,7 +149,7 @@ impl Image {
         bytes
     }
 
-    /// Reads an image back, turning down anything that is not one, was made
+    /// FableOne: Reads an image back, turning down anything that is not one, was made
     /// for another interface, or does not hold together.
     pub fn from_bytes(bytes: &[u8]) -> Result<Image, String> {
         let word = |index: usize| -> Result<u32, String> {
@@ -209,13 +209,13 @@ impl Image {
     }
 }
 
-/// How a compilation is going, for whoever shows it.
+/// FableOne: How a compilation is going, for whoever shows it.
 pub struct Progress {
     pub done: usize,
     pub total: usize,
 }
 
-/// A call to another function of the image: where it is in the caller, how
+/// FableOne: A call to another function of the image: where it is in the caller, how
 /// it is encoded, the function called and the addend.
 type Call = (u32, Reloc, u32, i64);
 
@@ -243,7 +243,7 @@ fn emit(isa: &dyn isa::TargetIsa, func: ir::Function, context: &mut Context) -> 
     Ok((code, calls))
 }
 
-/// Recompiles a program for a processor. `progress` hears about each
+/// FableOne: Recompiles a program for a processor. `progress` hears about each
 /// function as it is finished, from whichever thread finished it.
 pub fn compile(
     program: &Program,

@@ -1,4 +1,4 @@
-//! Lowering VFPv2, following 3dsrecomp's C generator and through it
+//! FableOne: Lowering VFPv2, following 3dsrecomp's C generator and through it
 //! zakuro-cpu's VFP: singles are computed as f32 and doubles as f64, rounding
 //! once, and results are flushed to zero when fpscr asks.
 //!
@@ -21,7 +21,7 @@ fn dreg(vd: u32, extra: bool) -> u32 {
     ((extra as u32) << 4) | vd
 }
 
-/// Runs `body`, or when fpscr has the instruction working on a short vector,
+/// FableOne: Runs `body`, or when fpscr has the instruction working on a short vector,
 /// which only a destination past the first bank can, the interpreter.
 fn scalar(tx: &mut Tx, a: u32, op: u32, double: bool, destination: u32, body: impl FnOnce(&mut Tx)) -> bool {
     let bank = if double { 4 } else { 8 };
@@ -48,7 +48,7 @@ fn scalar(tx: &mut Tx, a: u32, op: u32, double: bool, destination: u32, body: im
     true
 }
 
-/// The cdp space of coprocessors 10 and 11, the arithmetic, the unary
+/// FableOne: The cdp space of coprocessors 10 and 11, the arithmetic, the unary
 /// operations, comparisons and conversions.
 pub(crate) fn data_processing(tx: &mut Tx, a: u32, op: u32) -> bool {
     let coprocessor = (op >> 8) & 0xF;
@@ -104,7 +104,7 @@ pub(crate) fn data_processing(tx: &mut Tx, a: u32, op: u32) -> bool {
     })
 }
 
-/// fpscr with a comparison's result in its top bits, the nzcv encoding.
+/// FableOne: fpscr with a comparison's result in its top bits, the nzcv encoding.
 fn compare(tx: &mut Tx, x: Value, y: Value) {
     let unordered = tx.b.ins().fcmp(FloatCC::Unordered, x, y);
     let equal = tx.b.ins().fcmp(FloatCC::Equal, x, y);
@@ -202,7 +202,7 @@ fn extension(tx: &mut Tx, a: u32, op: u32, double: bool, rd: u32, rm: u32) -> bo
     }
 }
 
-/// The mrc and mcr space of coprocessors 10 and 11, moves between core and
+/// FableOne: The mrc and mcr space of coprocessors 10 and 11, moves between core and
 /// VFP registers and to and from fpscr.
 pub(crate) fn register_transfer(tx: &mut Tx, a: u32, op: u32) -> bool {
     let load = op & (1 << 20) != 0;
@@ -242,7 +242,7 @@ pub(crate) fn register_transfer(tx: &mut Tx, a: u32, op: u32) -> bool {
     }
 }
 
-/// The ldc and stc space of coprocessors 10 and 11, vldr, vstr, vldm and
+/// FableOne: The ldc and stc space of coprocessors 10 and 11, vldr, vstr, vldm and
 /// vstm, and the moves between two core registers and a double.
 pub(crate) fn load_store(tx: &mut Tx, a: u32, op: u32) -> bool {
     let coprocessor = (op >> 8) & 0xF;
@@ -296,7 +296,7 @@ pub(crate) fn load_store(tx: &mut Tx, a: u32, op: u32) -> bool {
     true
 }
 
-/// vmov between two core registers and a double or two singles.
+/// FableOne: vmov between two core registers and a double or two singles.
 fn move_pair(tx: &mut Tx, a: u32, op: u32, double: bool) -> bool {
     let load = op & (1 << 20) != 0;
     let rt = (op >> 12) & 0xF;

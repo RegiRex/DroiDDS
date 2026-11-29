@@ -47,7 +47,7 @@ before planning work. `docs/RECOMPILER.md` explains the on-device recompiler.
 - Say what was actually run. A test on the PC is not a test on the Thor; a
   successful build is not a playable game; menu boot is not playability.
 - Vendored upstream code lives in `vendor/`. Keep local changes to it small
-  and marked with a `DroiDDS:` comment saying why.
+  and marked with a `FableOne:` comment saying why.
 - Every section of code Claude adds carries a comment that explains it and
   starts with `FableOne:`, the name the owner asked Claude to sign with. The
   earlier tooling's `CodexAstraUlt` comments stay as they are; new code does

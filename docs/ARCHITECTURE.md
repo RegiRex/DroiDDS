@@ -21,7 +21,7 @@ How DroiDDS is put together. Parts marked *planned* do not exist yet.
 | Part | Where | State |
 | --- | --- | --- |
 | ROM reading and function discovery | `vendor/3dsrecomp` | Works. Upstream code, lightly patched. |
-| Recompiler: ARM/Thumb to machine code | `crates/droidds-recompiler` | Works on the PC, checked against the interpreter. Not yet run on ARM64 hardware. |
+| Recompiler: ARM/Thumb to machine code | `crates/droidds-recompiler` | Works on x86-64 and on ARM64 Linux, checked against the interpreter on both. Not yet run on Android. |
 | Game runtime | `vendor/zakuro`, `crates/droidds-title-runtime` | Works. `Session::open_game` runs a ROM from a recompiled image. |
 | Native bridge for Android | `crates/droidds-title-player`, `android/title/jni` | Exists for the old prototype. Needs the library calls added. |
 | Android app | `android/title` | Old single-game test screen. The library app is planned. |

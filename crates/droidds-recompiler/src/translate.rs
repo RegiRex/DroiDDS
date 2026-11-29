@@ -1,4 +1,4 @@
-//! Turns one discovered guest function into Cranelift IR.
+//! FableOne: Turns one discovered guest function into Cranelift IR.
 //!
 //! The shape of the result follows what 3dsrecomp's C generator writes, so the
 //! two can be run against the same host: a function takes the `Context`, can
@@ -22,7 +22,7 @@ use cranelift_codegen::isa::{CallConv, TargetFrontendConfig};
 use cranelift_frontend::{FunctionBuilder, FunctionBuilderContext, Switch, Variable};
 use recomp3ds::discover::{Function, Mode, Program};
 
-/// Where the fields of `recomp_abi::Context` and `Host` are. A test holds
+/// FableOne: Where the fields of `recomp_abi::Context` and `Host` are. A test holds
 /// these to the Rust definitions.
 pub(crate) mod layout {
     pub const R: i32 = 0;
@@ -54,10 +54,10 @@ pub(crate) const EXIT_BUDGET: u32 = 2;
 pub(crate) const EXIT_UNWIND: u32 = 3;
 const DEPTH_LIMIT: u32 = 2048;
 
-/// The image's first function, which runs whatever the host has for `r[15]`.
+/// FableOne: The image's first function, which runs whatever the host has for `r[15]`.
 pub(crate) const LOOKUP_CALL: u32 = 0;
 
-/// The variables a function keeps: r0 to r14, the four flags, the budget.
+/// FableOne: The variables a function keeps: r0 to r14, the four flags, the budget.
 const VARS: usize = 20;
 pub(crate) const VAR_N: usize = 15;
 pub(crate) const VAR_Z: usize = 16;
@@ -65,10 +65,10 @@ pub(crate) const VAR_C: usize = 17;
 pub(crate) const VAR_V: usize = 18;
 const VAR_BUDGET: usize = 19;
 
-/// What a function is translated against.
+/// FableOne: What a function is translated against.
 pub(crate) struct Env<'a> {
     pub program: &'a Program,
-    /// The image function that runs each guest function, by entry with bit 0
+    /// FableOne: The image function that runs each guest function, by entry with bit 0
     /// set for Thumb.
     pub functions: &'a BTreeMap<u32, u32>,
     pub call_conv: CallConv,
@@ -77,12 +77,12 @@ pub(crate) struct Env<'a> {
 
 pub(crate) struct Translated {
     pub func: ir::Function,
-    /// The instructions left to the interpreter, which can end the code's
+    /// FableOne: The instructions left to the interpreter, which can end the code's
     /// run, so the host has to be able to come back in right after them.
     pub interpreted: Vec<u32>,
 }
 
-/// Which variables hold something the context does not have yet.
+/// FableOne: Which variables hold something the context does not have yet.
 #[derive(Clone, Copy)]
 pub(crate) struct Dirty {
     known: bool,
@@ -98,12 +98,12 @@ impl Dirty {
     }
 }
 
-/// Where a load of several words puts each of them.
+/// FableOne: Where a load of several words puts each of them.
 #[derive(Clone, Copy)]
 pub(crate) enum Slot {
     Reg(u32),
     Tmp(Variable),
-    /// A word of the VFP registers.
+    /// FableOne: A word of the VFP registers.
     Vfp(u32),
 }
 
@@ -128,7 +128,7 @@ pub(crate) struct Tx<'a, 'b> {
     dispatch: Block,
     out_of_budget: Block,
     plain_return: Option<Block>,
-    /// Whether the block being written still takes instructions.
+    /// FableOne: Whether the block being written still takes instructions.
     pub open: bool,
     written: u32,
     pub dirty: Dirty,
@@ -145,7 +145,7 @@ fn flags() -> MemFlagsData {
     MemFlagsData::trusted()
 }
 
-/// Guest memory reached through a page pointer, which is mapped but can sit
+/// FableOne: Guest memory reached through a page pointer, which is mapped but can sit
 /// at any alignment.
 fn guest() -> MemFlagsData {
     MemFlagsData::new().with_notrap()
@@ -157,7 +157,7 @@ pub(crate) fn code_signature(call_conv: CallConv) -> Signature {
     signature
 }
 
-/// The function every image starts with: runs the code the host finds for
+/// FableOne: The function every image starts with: runs the code the host finds for
 /// `r[15]`, or leaves for the host to carry on when there is none.
 pub(crate) fn lookup_call(env: &Env, fctx: &mut FunctionBuilderContext) -> ir::Function {
     let mut func = ir::Function::with_name_signature(UserFuncName::user(0, LOOKUP_CALL), code_signature(env.call_conv));
@@ -193,7 +193,7 @@ pub(crate) fn lookup_call(env: &Env, fctx: &mut FunctionBuilderContext) -> ir::F
     func
 }
 
-/// Translates the function at `entry`, which the image runs as its function
+/// FableOne: Translates the function at `entry`, which the image runs as its function
 /// `index`. `function` carries the labels to make enterable.
 pub(crate) fn translate(
     env: &Env,
@@ -365,7 +365,7 @@ impl Tx<'_, '_> {
         }
     }
 
-    /// Whether the instruction at an address is a Thumb bl or blx, which
+    /// FableOne: Whether the instruction at an address is a Thumb bl or blx, which
     /// takes two halfwords.
     fn is_pair(&self, address: u32) -> bool {
         let text = &self.env.program.text;
@@ -373,7 +373,7 @@ impl Tx<'_, '_> {
         self.thumb && op >> 11 == 0b11110 && matches!(second >> 11, 0b11111 | 0b11101)
     }
 
-    /// Charges a block's instructions, leaving before the block when they do
+    /// FableOne: Charges a block's instructions, leaving before the block when they do
     /// not fit in what is left.
     fn charge(&mut self, address: u32, run: u32) {
         let left = self.b.use_var(self.vars[VAR_BUDGET]);
@@ -400,7 +400,7 @@ impl Tx<'_, '_> {
         self.b.ins().iconst(I8, value as i64)
     }
 
-    /// A register as an instruction reads it, where r15 is the address the
+    /// FableOne: A register as an instruction reads it, where r15 is the address the
     /// pipeline gives it.
     pub fn reg(&mut self, register: u32, pc: u32) -> Value {
         if register == 15 {
@@ -430,7 +430,7 @@ impl Tx<'_, '_> {
         self.b.use_var(self.vars[var])
     }
 
-    /// Sets a flag from a value that is 0 or 1.
+    /// FableOne: Sets a flag from a value that is 0 or 1.
     pub fn set_flag(&mut self, var: usize, value: Value) {
         let value = match self.b.func.dfg.value_type(value) {
             I8 => value,
@@ -446,13 +446,13 @@ impl Tx<'_, '_> {
         self.set_flag(VAR_Z, z);
     }
 
-    /// The top bit of a word as a flag.
+    /// FableOne: The top bit of a word as a flag.
     pub fn top(&mut self, value: Value) -> Value {
         let bit = self.b.ins().ushr_imm(value, 31);
         self.b.ins().ireduce(I8, bit)
     }
 
-    /// n, z, c and v after r = a + b.
+    /// FableOne: n, z, c and v after r = a + b.
     pub fn add_flags(&mut self, a: Value, b: Value, r: Value) {
         self.set_nz(r);
         let c = self.b.ins().icmp(IntCC::UnsignedLessThan, r, a);
@@ -463,7 +463,7 @@ impl Tx<'_, '_> {
         self.set_flag(VAR_V, v);
     }
 
-    /// n, z, c and v after r = a - b.
+    /// FableOne: n, z, c and v after r = a - b.
     pub fn sub_flags(&mut self, a: Value, b: Value, r: Value) {
         self.set_nz(r);
         let c = self.b.ins().icmp(IntCC::UnsignedGreaterThanOrEqual, a, b);
@@ -474,7 +474,7 @@ impl Tx<'_, '_> {
         self.set_flag(VAR_V, v);
     }
 
-    /// a + b + carry, with the flags when asked.
+    /// FableOne: a + b + carry, with the flags when asked.
     pub fn add_with_carry(&mut self, a: Value, b: Value, set_flags: bool) -> Value {
         let carry = self.flag(VAR_C);
         let carry = self.b.ins().uextend(I32, carry);
@@ -497,7 +497,7 @@ impl Tx<'_, '_> {
         r
     }
 
-    /// a - b - !carry, with the flags when asked.
+    /// FableOne: a - b - !carry, with the flags when asked.
     pub fn subtract_with_carry(&mut self, a: Value, b: Value, set_flags: bool) -> Value {
         let carry = self.flag(VAR_C);
         let borrow = self.b.ins().bxor_imm(carry, 1);
@@ -519,7 +519,7 @@ impl Tx<'_, '_> {
         r
     }
 
-    /// Whether a condition holds, 0 to 13.
+    /// FableOne: Whether a condition holds, 0 to 13.
     pub fn condition(&mut self, condition: u32) -> Value {
         let (n, z, c, v) = (self.flag(VAR_N), self.flag(VAR_Z), self.flag(VAR_C), self.flag(VAR_V));
         let holds = match condition >> 1 {
@@ -545,7 +545,7 @@ impl Tx<'_, '_> {
         }
     }
 
-    /// Runs `body` only when the condition holds. Whatever comes after is
+    /// FableOne: Runs `body` only when the condition holds. Whatever comes after is
     /// reached either way.
     pub fn when(&mut self, condition: u32, body: impl FnOnce(&mut Self) -> bool) {
         let holds = self.condition(condition);
@@ -581,7 +581,7 @@ impl Tx<'_, '_> {
         self.b.ins().istore8(flags(), value, self.ctx, offset);
     }
 
-    /// Sets q when `overflowed` is not zero.
+    /// FableOne: Sets q when `overflowed` is not zero.
     pub fn accumulate_q(&mut self, overflowed: Value) {
         let q = self.load_byte(layout::Q);
         let overflowed = match self.b.func.dfg.value_type(overflowed) {
@@ -623,7 +623,7 @@ impl Tx<'_, '_> {
 
     // leaving
 
-    /// Leaves with a reason, the context already complete.
+    /// FableOne: Leaves with a reason, the context already complete.
     fn leave(&mut self, exit: u32) {
         let exit = self.c32(exit);
         self.store_field(exit, layout::EXIT);
@@ -631,7 +631,7 @@ impl Tx<'_, '_> {
         self.open = false;
     }
 
-    /// Leaves for the caller with `r[15]` set.
+    /// FableOne: Leaves for the caller with `r[15]` set.
     pub fn ret(&mut self, pc: Value) {
         self.sync_out();
         self.store_field(pc, layout::R + 60);
@@ -639,7 +639,7 @@ impl Tx<'_, '_> {
         self.open = false;
     }
 
-    /// Splits an address into the state bit 0 asks for and where to go.
+    /// FableOne: Splits an address into the state bit 0 asks for and where to go.
     fn exchange(&mut self, value: Value) -> Value {
         let state = self.b.ins().band_imm(value, 1);
         self.store_byte(state, layout::THUMB);
@@ -647,19 +647,19 @@ impl Tx<'_, '_> {
         self.b.ins().select(state, to_thumb, to_arm)
     }
 
-    /// A return that may switch state.
+    /// FableOne: A return that may switch state.
     pub fn ret_exchange(&mut self, value: Value) {
         let pc = self.exchange(value);
         self.ret(pc);
     }
 
-    /// A jump that may switch state.
+    /// FableOne: A jump that may switch state.
     pub fn jump_exchange(&mut self, value: Value) {
         let pc = self.exchange(value);
         self.goto_value(pc);
     }
 
-    /// Carries on at an address worked out while running, in the function if
+    /// FableOne: Carries on at an address worked out while running, in the function if
     /// it is one of its labels.
     pub fn goto_value(&mut self, target: Value) {
         self.b.def_var(self.target, target);
@@ -710,7 +710,7 @@ impl Tx<'_, '_> {
         func
     }
 
-    /// Goes one guest call deeper and runs the callee. Past the limit the
+    /// FableOne: Goes one guest call deeper and runs the callee. Past the limit the
     /// host takes over from `r[15]` instead.
     fn enter(&mut self, callee: &Callee) -> Value {
         self.sync_out();
@@ -731,7 +731,7 @@ impl Tx<'_, '_> {
         depth
     }
 
-    /// A guest call, leaving the caller too when the host has to take over.
+    /// FableOne: A guest call, leaving the caller too when the host has to take over.
     pub fn call_code(&mut self, callee: Callee) {
         self.enter(&callee);
         let exit = self.load_field(I32, layout::EXIT);
@@ -741,14 +741,14 @@ impl Tx<'_, '_> {
         self.sync_in();
     }
 
-    /// Runs the callee and returns to the caller with whatever it left.
+    /// FableOne: Runs the callee and returns to the caller with whatever it left.
     pub fn tail(&mut self, callee: Callee) {
         self.enter(&callee);
         self.b.ins().return_(&[]);
         self.open = false;
     }
 
-    /// After a call, anything but a plain return to the next instruction
+    /// FableOne: After a call, anything but a plain return to the next instruction
     /// goes through dispatch.
     pub fn returned(&mut self, address: u32) {
         let pc = self.load_field(I32, layout::R + 60);
@@ -765,12 +765,12 @@ impl Tx<'_, '_> {
         self.open = true;
     }
 
-    /// The image function that runs the guest function at target.
+    /// FableOne: The image function that runs the guest function at target.
     pub fn function_at(&self, target: u32, thumb: bool) -> Option<u32> {
         self.env.functions.get(&(target | thumb as u32)).copied()
     }
 
-    /// A call, with link the return address as lr holds it, bit 0 set when
+    /// FableOne: A call, with link the return address as lr holds it, bit 0 set when
     /// the caller is Thumb.
     pub fn call(&mut self, link: u32, target: u32, thumb: bool) -> bool {
         let lr = self.c32(link);
@@ -787,7 +787,7 @@ impl Tx<'_, '_> {
         true
     }
 
-    /// A call through a register, which may switch state.
+    /// FableOne: A call through a register, which may switch state.
     pub fn call_register(&mut self, value: Value, link: u32) -> bool {
         let lr = self.c32(link);
         self.set(14, lr);
@@ -798,7 +798,7 @@ impl Tx<'_, '_> {
         true
     }
 
-    /// A branch without link, to a label of this function if it is one.
+    /// FableOne: A branch without link, to a label of this function if it is one.
     pub fn jump(&mut self, target: u32, thumb: bool) -> bool {
         if let Some(&block) = self.labels.get(&target) {
             self.b.ins().jump(block, &[]);
@@ -813,14 +813,14 @@ impl Tx<'_, '_> {
         false
     }
 
-    /// Hands one instruction to the host's interpreter.
+    /// FableOne: Hands one instruction to the host's interpreter.
     pub fn interpret(&mut self, address: u32, opcode: u32) -> bool {
         self.interpreted.push(address);
         self.interpret_quietly(address, opcode);
         true
     }
 
-    /// The same for an instruction that only sometimes needs it, which the
+    /// FableOne: The same for an instruction that only sometimes needs it, which the
     /// host does not have to be able to come back in after.
     pub fn interpret_quietly(&mut self, address: u32, opcode: u32) {
         self.sync_out();
@@ -845,7 +845,7 @@ impl Tx<'_, '_> {
 
     // guest memory
 
-    /// The page an address is on, null when the host handles it, and the
+    /// FableOne: The page an address is on, null when the host handles it, and the
     /// address's offset in it.
     fn page(&mut self, write: bool, address: Value) -> (Value, Value) {
         let pages = self.b.use_var(if write { self.write_pages } else { self.read_pages });
@@ -858,7 +858,7 @@ impl Tx<'_, '_> {
         (page, offset)
     }
 
-    /// Whether an access of `bytes` at `offset` of `page` goes straight to
+    /// FableOne: Whether an access of `bytes` at `offset` of `page` goes straight to
     /// the page, and the host address when it does.
     fn direct(&mut self, page: Value, offset: Value, bytes: u32) -> (Value, Value) {
         let mapped = self.b.ins().icmp_imm(IntCC::NotEqual, page, 0);
@@ -899,7 +899,7 @@ impl Tx<'_, '_> {
         (sig, self.b.ins().load(I64, flags(), host, offset))
     }
 
-    /// Reads 1, 2 or 4 bytes, zero extended.
+    /// FableOne: Reads 1, 2 or 4 bytes, zero extended.
     pub fn read(&mut self, address: Value, bytes: u32) -> Value {
         let log2 = bytes.trailing_zeros() as usize;
         let (page, offset) = self.page(false, address);
@@ -929,7 +929,7 @@ impl Tx<'_, '_> {
         self.read(address, 4)
     }
 
-    /// Writes the low 1, 2 or 4 bytes of a word.
+    /// FableOne: Writes the low 1, 2 or 4 bytes of a word.
     pub fn write(&mut self, address: Value, value: Value, bytes: u32) {
         let log2 = bytes.trailing_zeros() as usize;
         let (page, offset) = self.page(true, address);
@@ -968,7 +968,7 @@ impl Tx<'_, '_> {
         }
     }
 
-    /// A fresh word that can be set on several paths.
+    /// FableOne: A fresh word that can be set on several paths.
     pub fn temporary(&mut self) -> Variable {
         let variable = self.b.declare_var(I32);
         let zero = self.c32(0);
@@ -980,7 +980,7 @@ impl Tx<'_, '_> {
         self.b.use_var(variable)
     }
 
-    /// The words a load multiple moves, from p up. They nearly always lie on
+    /// FableOne: The words a load multiple moves, from p up. They nearly always lie on
     /// one page the code reaches directly, which one check covers.
     pub fn load_words(&mut self, p: Value, slots: &[Slot]) {
         if let [slot] = slots {
@@ -1009,7 +1009,7 @@ impl Tx<'_, '_> {
         self.b.switch_to_block(done);
     }
 
-    /// The same for a store multiple.
+    /// FableOne: The same for a store multiple.
     pub fn store_words(&mut self, p: Value, values: &[Value]) {
         if let [value] = values {
             self.write32(p, *value);
@@ -1046,7 +1046,7 @@ impl Tx<'_, '_> {
         self.b.ins().store(flags(), value, registers, (word & 31) as i32 * 4);
     }
 
-    /// A single, or the double held in the two singles at 2N.
+    /// FableOne: A single, or the double held in the two singles at 2N.
     pub fn vfp_get(&mut self, double: bool, register: u32) -> Value {
         let registers = self.b.use_var(self.vfp);
         if double {
@@ -1056,7 +1056,7 @@ impl Tx<'_, '_> {
         }
     }
 
-    /// Stores a result, a subnormal flushed to zero when the guest asked.
+    /// FableOne: Stores a result, a subnormal flushed to zero when the guest asked.
     pub fn vfp_set(&mut self, double: bool, register: u32, value: Value) {
         let registers = self.b.use_var(self.vfp);
         let fpscr = self.fpscr_value();

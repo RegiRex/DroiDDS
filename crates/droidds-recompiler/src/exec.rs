@@ -1,4 +1,4 @@
-//! Putting an image where the processor can run it.
+//! FableOne: Putting an image where the processor can run it.
 //!
 //! The code is copied into fresh memory that is writable until it is all
 //! there and executable only afterwards, never both at once.
@@ -9,7 +9,7 @@ use recomp_abi::{Code, Entry, Linked};
 
 use crate::{Arch, Image};
 
-/// An image in executable memory, with the table hosts look entries up in.
+/// FableOne: An image in executable memory, with the table hosts look entries up in.
 pub struct Loaded {
     memory: *mut u8,
     size: usize,
@@ -22,7 +22,7 @@ unsafe impl Send for Loaded {}
 unsafe impl Sync for Loaded {}
 
 impl Image {
-    /// Makes the image runnable. Only an image for the processor this
+    /// FableOne: Makes the image runnable. Only an image for the processor this
     /// program runs on can be.
     pub fn load(&self) -> Result<Loaded, String> {
         if Some(self.arch) != Arch::host() {
@@ -68,7 +68,7 @@ impl Image {
     }
 }
 
-/// Makes the processor forget whatever it had cached for the addresses the
+/// FableOne: Makes the processor forget whatever it had cached for the addresses the
 /// code now occupies, which ARM needs after code is written.
 #[cfg(target_arch = "aarch64")]
 unsafe fn flush(start: *mut u8, length: usize) {
@@ -98,18 +98,18 @@ unsafe fn flush(start: *mut u8, length: usize) {
 unsafe fn flush(_: *mut u8, _: usize) {}
 
 impl Loaded {
-    /// The entry table, sorted by address, bit 0 set for Thumb.
+    /// FableOne: The entry table, sorted by address, bit 0 set for Thumb.
     pub fn entries(&self) -> &[Entry] {
         &self.entries
     }
 
-    /// The code that can run from an address, bit 0 set for Thumb.
+    /// FableOne: The code that can run from an address, bit 0 set for Thumb.
     pub fn lookup(&self, address: u32) -> Option<Code> {
         let i = self.entries.binary_search_by_key(&address, |entry| entry.address).ok()?;
         Some(self.entries[i].code)
     }
 
-    /// The tables as a host takes code that is linked in.
+    /// FableOne: The tables as a host takes code that is linked in.
     ///
     /// # Safety
     ///

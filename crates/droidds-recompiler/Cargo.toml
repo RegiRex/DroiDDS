@@ -1,3 +1,4 @@
+# FableOne: New crate. Recompiles 3DS code to machine code in-process, for the app to run on the device.
 [package]
 name = "droidds-recompiler"
 version = "0.1.0"

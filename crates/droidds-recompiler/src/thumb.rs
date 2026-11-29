@@ -1,4 +1,4 @@
-//! Lowering Thumb instructions, following 3dsrecomp's C generator the same
+//! FableOne: Lowering Thumb instructions, following 3dsrecomp's C generator the same
 //! way the ARM side does. r15 reads as the address plus 4.
 
 use cranelift_codegen::ir::condcodes::IntCC;
@@ -12,7 +12,7 @@ fn sign_extend(value: u32, bits: u32) -> u32 {
     (((value << (32 - bits)) as i32) >> (32 - bits)) as u32
 }
 
-/// Writes the instruction at address, second being the halfword after it,
+/// FableOne: Writes the instruction at address, second being the halfword after it,
 /// returning whether execution can carry on to the next one.
 pub(crate) fn lower(tx: &mut Tx, a: u32, op: u32, second: u32) -> bool {
     match op >> 13 {
@@ -88,7 +88,7 @@ pub(crate) fn lower(tx: &mut Tx, a: u32, op: u32, second: u32) -> bool {
     }
 }
 
-/// lsl, lsr and asr by an immediate.
+/// FableOne: lsl, lsr and asr by an immediate.
 fn shift_immediate(tx: &mut Tx, op: u32) -> bool {
     let amount = (op >> 6) & 0x1F;
     let m = tx.r((op >> 3) & 7);
@@ -110,7 +110,7 @@ fn shift_immediate(tx: &mut Tx, op: u32) -> bool {
     true
 }
 
-/// add and sub with a register or a 3 bit immediate.
+/// FableOne: add and sub with a register or a 3 bit immediate.
 fn add_subtract(tx: &mut Tx, op: u32) -> bool {
     let field = (op >> 6) & 7;
     let x = tx.r((op >> 3) & 7);
@@ -127,7 +127,7 @@ fn add_subtract(tx: &mut Tx, op: u32) -> bool {
     true
 }
 
-/// mov, cmp, add and sub with an 8 bit immediate.
+/// FableOne: mov, cmp, add and sub with an 8 bit immediate.
 fn immediate(tx: &mut Tx, op: u32) -> bool {
     let rd = (op >> 8) & 7;
     let imm = op & 0xFF;
@@ -160,7 +160,7 @@ fn immediate(tx: &mut Tx, op: u32) -> bool {
     true
 }
 
-/// The register to register ALU operations.
+/// FableOne: The register to register ALU operations.
 fn alu(tx: &mut Tx, op: u32) -> bool {
     let rd = op & 7;
     let (x, y) = (tx.r(rd), tx.r((op >> 3) & 7));
@@ -215,7 +215,7 @@ fn alu(tx: &mut Tx, op: u32) -> bool {
     true
 }
 
-/// add, cmp and mov on the high registers, and bx and blx.
+/// FableOne: add, cmp and mov on the high registers, and bx and blx.
 fn high_register(tx: &mut Tx, a: u32, op: u32) -> bool {
     let rd = (op & 7) | ((op >> 4) & 8);
     let rs = (op >> 3) & 0xF;
@@ -269,7 +269,7 @@ fn signed(tx: &mut Tx, value: Value, bytes: u32) -> Value {
     tx.b.ins().sextend(I32, narrow)
 }
 
-/// Loads and stores with a register offset.
+/// FableOne: Loads and stores with a register offset.
 fn register_offset(tx: &mut Tx, op: u32) -> bool {
     let rd = op & 7;
     let (base, index) = (tx.r((op >> 3) & 7), tx.r((op >> 6) & 7));
@@ -314,7 +314,7 @@ fn register_offset(tx: &mut Tx, op: u32) -> bool {
     true
 }
 
-/// ldr, str, ldrb and strb with an immediate offset.
+/// FableOne: ldr, str, ldrb and strb with an immediate offset.
 fn immediate_offset(tx: &mut Tx, op: u32) -> bool {
     let rd = op & 7;
     let bytes = if op & (1 << 12) != 0 { 1 } else { 4 };
@@ -403,7 +403,7 @@ fn push_pop(tx: &mut Tx, op: u32) -> bool {
     true
 }
 
-/// ldmia and stmia.
+/// FableOne: ldmia and stmia.
 fn block_transfer(tx: &mut Tx, op: u32) -> bool {
     let rb = (op >> 8) & 7;
     let list = op & 0xFF;
@@ -429,7 +429,7 @@ fn block_transfer(tx: &mut Tx, op: u32) -> bool {
     true
 }
 
-/// Conditional branches, with svc and undefined in the last two conditions.
+/// FableOne: Conditional branches, with svc and undefined in the last two conditions.
 fn conditional_branch(tx: &mut Tx, a: u32, op: u32) -> bool {
     match (op >> 8) & 0xF {
         0xF => {

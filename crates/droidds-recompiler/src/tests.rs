@@ -1,4 +1,4 @@
-//! Runs recompiled code against zakuro-cpu's interpreter from the same
+//! FableOne: Runs recompiled code against zakuro-cpu's interpreter from the same
 //! state and compares everything a title could see afterwards: registers,
 //! flags, the VFP registers, memory, and how many instructions were charged.
 //!
@@ -23,7 +23,7 @@ const DATA_END: u32 = 0x6000;
 const CHECKPOINT: u32 = 0x2A;
 const LIMIT: u64 = 4096;
 
-/// 64 KiB of guest memory, writable only in its data pages.
+/// FableOne: 64 KiB of guest memory, writable only in its data pages.
 struct Memory {
     bytes: *mut u8,
     faults: u64,
@@ -205,7 +205,7 @@ fn store(cpu: &Cpu, ctx: &mut Context) {
     ctx.tls = cpu.cp15.thread_id_ro;
 }
 
-/// Everything compared between the two ways of running.
+/// FableOne: Everything compared between the two ways of running.
 #[derive(PartialEq)]
 struct Outcome {
     stop: String,
@@ -216,7 +216,7 @@ struct Outcome {
     exclusive: Option<u32>,
     memory: Vec<u8>,
     faults: u64,
-    /// Instructions run, however they were run.
+    /// FableOne: Instructions run, however they were run.
     instructions: u64,
 }
 
@@ -258,7 +258,7 @@ fn interpreted(cpu: &Cpu, memory: &Memory) -> Outcome {
     outcome(stop, &cpu, &memory, steps)
 }
 
-/// How the native run went besides its outcome.
+/// FableOne: How the native run went besides its outcome.
 #[derive(Default, Debug)]
 struct Counts {
     native: u64,
@@ -266,11 +266,11 @@ struct Counts {
     callbacks: u64,
 }
 
-/// Runs the code a slice of budget at a time, with the pages reached
+/// FableOne: Runs the code a slice of budget at a time, with the pages reached
 /// directly or everything through the host's callbacks.
 fn native(cpu: &Cpu, memory: &Memory, code: &Loaded, slice: i32, direct: bool) -> (Outcome, Counts) {
     thread_local! {
-        /// The two page tables, 8 MiB each, made once for all the runs.
+        /// FableOne: The two page tables, 8 MiB each, made once for all the runs.
         static PAGES: std::cell::RefCell<(Vec<*mut u8>, Vec<*mut u8>)> =
             std::cell::RefCell::new((vec![std::ptr::null_mut(); 1 << 20], vec![std::ptr::null_mut(); 1 << 20]));
     }
@@ -422,7 +422,7 @@ fn initial(seed: u64, thumb: bool) -> Cpu {
     cpu
 }
 
-/// Checks a program every way the host can run it.
+/// FableOne: Checks a program every way the host can run it.
 fn check(name: &str, text: &[u8], seeds: &[(u32, Source)], cpu: &Cpu, memory: &Memory, expect_native: bool) -> Counts {
     let mut memory = memory.duplicate();
     memory.load(START, text);
@@ -592,7 +592,7 @@ fn an_image_survives_being_written_to_a_file() {
     assert!(image.stats.functions >= 1 && image.stats.instructions >= 2);
 }
 
-/// The Thor's processor is not this machine's, so its code cannot be run
+/// FableOne: The Thor's processor is not this machine's, so its code cannot be run
 /// here. What can be checked is that it is made at all and that every call
 /// in it lands on the start of a function of the image.
 #[test]
@@ -628,7 +628,7 @@ fn code_for_arm64_links_its_calls_to_function_starts() {
     assert_eq!(Image::from_bytes(&image.to_bytes()).unwrap(), image);
 }
 
-/// General registers the random ARM programs use freely. r10, r11 and r13
+/// FableOne: General registers the random ARM programs use freely. r10, r11 and r13
 /// stay pointing at data.
 const FREE: [u32; 12] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 12, 14];
 
@@ -876,7 +876,7 @@ fn random_thumb_programs_match_the_interpreter() {
     println!("thumb: {native} instructions ran natively, {interpreted_calls} through the interpreter");
 }
 
-/// How fast code is made and how big it comes out, on a program the size of
+/// FableOne: How fast code is made and how big it comes out, on a program the size of
 /// a small game: 20,000 functions of random instructions. Not run with the
 /// rest, `cargo test --release -p droidds-recompiler -- --ignored --nocapture`
 /// prints a line for the log in docs/logs.
@@ -897,7 +897,11 @@ fn throughput() {
     let discovery = started.elapsed().as_secs_f64();
     let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
     println!("arch,threads,functions,instructions,interpreted,code_bytes,bytes_per_instruction,discovery_s,compilation_s,instructions_per_s");
-    for arch in [Arch::Aarch64, Arch::X86_64] {
+    // FableOne: a build carries the code generator for ARM64 and for its own
+    // processor, so on an ARM64 machine there is nothing to make x86-64 with
+    let arches: &[Arch] =
+        if Arch::host() == Some(Arch::X86_64) { &[Arch::Aarch64, Arch::X86_64] } else { &[Arch::Aarch64] };
+    for &arch in arches {
         for threads in [1, threads] {
             let started = std::time::Instant::now();
             let image = compile(&program, &analysis, arch, threads, &|_: Progress| {}).unwrap();

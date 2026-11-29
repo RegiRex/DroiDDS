@@ -1,2 +1,3 @@
+# FableOne: the vendored recompiler's line width, which this crate's lowering mirrors.
 max_width = 120
 use_small_heuristics = "Max"

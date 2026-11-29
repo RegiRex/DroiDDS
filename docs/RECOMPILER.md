@@ -62,8 +62,9 @@ each break was caught.
 
 ## Limits today
 
-- **ARM64 output has not run on ARM64 hardware.** It is generated and its
-  calls are checked, but this PC cannot execute it. That is the next task.
+- **ARM64 output has run on ARM64 Linux, not yet on Android.** GitHub's ARM64
+  runner passes the same comparison tests and plays the authored game from a
+  recompiled image (first run 2026-11-28). The Thor itself is still untested.
 - Only a game's main executable is recompiled. Loadable modules are
   interpreted.
 - The code is large: about 135 bytes per guest instruction on the synthetic

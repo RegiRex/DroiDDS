@@ -1,6 +1,9 @@
 date,commit,machine,suite,passed,failed,notes
-2026-11-28,uncommitted-on-b65bd82,PC x86-64,droidds-recompiler,10,0,3000 random programs x 12 run modes; 5 of 5 injected faults caught
-2026-11-28,uncommitted-on-b65bd82,PC x86-64,droidds-title-runtime --features recompiler,26,0,includes authored game played from a recompiled image
-2026-11-28,uncommitted-on-b65bd82,PC x86-64,droidds-title-runtime,25,0,old prototype path unchanged
-2026-11-28,uncommitted-on-b65bd82,PC x86-64,droidds-title-player,6,0,
-2026-11-28,uncommitted-on-b65bd82,PC x86-64,python tools/tests,620,0,
+2026-11-28,388c7b6,PC x86-64,droidds-recompiler,10,0,3000 random programs x 12 run modes; 5 of 5 injected faults caught
+2026-11-28,388c7b6,PC x86-64,droidds-title-runtime --features recompiler,26,0,includes authored game played from a recompiled image
+2026-11-28,388c7b6,PC x86-64,droidds-title-runtime,25,0,old prototype path unchanged
+2026-11-28,388c7b6,PC x86-64,droidds-title-player,6,0,
+2026-11-28,388c7b6,PC x86-64,python tools/tests,620,0,
+2026-11-28,388c7b6,GitHub ARM64 runner,droidds-recompiler,10,0,first execution of the ARM64 output; CI run 46216340490
+2026-11-28,388c7b6,GitHub ARM64 runner,droidds-title-runtime --features recompiler (recompiled game test),1,0,authored game played from an ARM64 image
+2026-11-28,388c7b6,GitHub x86-64 runner,droidds-recompiler,10,0,CI run 46216340490

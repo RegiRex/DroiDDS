@@ -1,4 +1,4 @@
-//! Lowering ARM instructions. The decoding and every pipeline offset follow
+//! FableOne: Lowering ARM instructions. The decoding and every pipeline offset follow
 //! 3dsrecomp's C generator, which follows zakuro-cpu's interpreter, so all
 //! three agree on each instruction. Anything uncommon goes to the interpreter.
 
@@ -13,7 +13,7 @@ fn sign_extend_24(value: u32) -> u32 {
     (((value << 8) as i32) >> 8) as u32
 }
 
-/// Writes the instruction at address, returning whether execution can carry
+/// FableOne: Writes the instruction at address, returning whether execution can carry
 /// on to the next one.
 pub(crate) fn lower(tx: &mut Tx, address: u32, op: u32) -> bool {
     match op >> 28 {
@@ -77,7 +77,7 @@ fn body(tx: &mut Tx, a: u32, op: u32) -> bool {
     }
 }
 
-/// The register data processing space, with the multiplies, extra loads
+/// FableOne: The register data processing space, with the multiplies, extra loads
 /// and stores and miscellaneous instructions in its holes.
 fn register_space(tx: &mut Tx, a: u32, op: u32) -> bool {
     if op & 0x90 == 0x90 {
@@ -106,7 +106,7 @@ fn register_space(tx: &mut Tx, a: u32, op: u32) -> bool {
     data_processing(tx, a, op)
 }
 
-/// One bit of a word, as a word.
+/// FableOne: One bit of a word, as a word.
 fn bit(tx: &mut Tx, value: Value, index: u32) -> Value {
     let shifted = if index == 0 { value } else { tx.b.ins().ushr_imm(value, index as i64) };
     if index == 31 {
@@ -116,7 +116,7 @@ fn bit(tx: &mut Tx, value: Value, index: u32) -> Value {
     }
 }
 
-/// mrs and msr on the cpsr. Titles run in system mode and only ever change
+/// FableOne: mrs and msr on the cpsr. Titles run in system mode and only ever change
 /// the flags and ge this way, so reading gives those over that mode, and a
 /// write to anything else, or the spsr, is the interpreter's.
 fn status_register(tx: &mut Tx, a: u32, op: u32) -> bool {
@@ -170,7 +170,7 @@ fn status_register(tx: &mut Tx, a: u32, op: u32) -> bool {
     true
 }
 
-/// A shift by a register, whose amount is its bottom byte, and the carry it
+/// FableOne: A shift by a register, whose amount is its bottom byte, and the carry it
 /// leaves, which an amount of zero keeps as it was.
 pub(crate) fn shift_by_register(tx: &mut Tx, kind: u32, value: Value, amount: Value) -> (Value, Value) {
     let old = tx.flag(VAR_C);
@@ -218,7 +218,7 @@ pub(crate) fn shift_by_register(tx: &mut Tx, kind: u32, value: Value, amount: Va
     (result, tx.b.ins().select(none, old, carry))
 }
 
-/// A shift by an immediate as the addressing modes and the data processing
+/// FableOne: A shift by an immediate as the addressing modes and the data processing
 /// instructions share it, and the carry it leaves, as a word.
 fn shift_by_immediate(tx: &mut Tx, kind: u32, amount: u32, m: Value, carry: bool) -> (Value, Option<Value>) {
     let (value, out) = match (kind, amount) {
@@ -251,7 +251,7 @@ fn shift_by_immediate(tx: &mut Tx, kind: u32, amount: u32, m: Value, carry: bool
     (value, Some(carry))
 }
 
-/// The shifter operand, and its carry when the flags need it.
+/// FableOne: The shifter operand, and its carry when the flags need it.
 fn shifter_operand(tx: &mut Tx, a: u32, op: u32, carry: bool) -> (Value, Option<Value>) {
     if op & (1 << 25) != 0 {
         let rotate = ((op >> 8) & 0xF) * 2;
@@ -329,13 +329,13 @@ fn data_processing(tx: &mut Tx, a: u32, op: u32) -> bool {
     }
 }
 
-/// The address a load or store works on and the one its base is left with.
+/// FableOne: The address a load or store works on and the one its base is left with.
 fn transfer_address(tx: &mut Tx, pre: bool, up: bool, base: Value, offset: Value) -> (Value, Value) {
     let moved = if up { tx.b.ins().iadd(base, offset) } else { tx.b.ins().isub(base, offset) };
     (if pre { moved } else { base }, moved)
 }
 
-/// ldr, str, ldrb and strb.
+/// FableOne: ldr, str, ldrb and strb.
 fn single_transfer(tx: &mut Tx, a: u32, op: u32) -> bool {
     let rn = (op >> 16) & 0xF;
     let rd = (op >> 12) & 0xF;
@@ -382,7 +382,7 @@ fn single_transfer(tx: &mut Tx, a: u32, op: u32) -> bool {
     true
 }
 
-/// ldrh, strh, ldrsb, ldrsh, ldrd and strd.
+/// FableOne: ldrh, strh, ldrsb, ldrsh, ldrd and strd.
 fn extra_transfer(tx: &mut Tx, a: u32, op: u32) -> bool {
     let rn = (op >> 16) & 0xF;
     let rd = (op >> 12) & 0xF;
@@ -450,7 +450,7 @@ fn extra_transfer(tx: &mut Tx, a: u32, op: u32) -> bool {
     true
 }
 
-/// ldm and stm.
+/// FableOne: ldm and stm.
 fn block_transfer(tx: &mut Tx, a: u32, op: u32) -> bool {
     let rn = (op >> 16) & 0xF;
     let pre = op & (1 << 24) != 0;
@@ -516,7 +516,7 @@ fn block_transfer(tx: &mut Tx, a: u32, op: u32) -> bool {
     true
 }
 
-/// swp and swpb.
+/// FableOne: swp and swpb.
 fn swap(tx: &mut Tx, a: u32, op: u32) -> bool {
     let rd = (op >> 12) & 0xF;
     if rd == 15 {
@@ -531,7 +531,7 @@ fn swap(tx: &mut Tx, a: u32, op: u32) -> bool {
     true
 }
 
-/// ldrex and strex in all their sizes. A store only goes through while
+/// FableOne: ldrex and strex in all their sizes. A store only goes through while
 /// the monitor still has its address, and a successful one clears it.
 fn exclusive(tx: &mut Tx, a: u32, op: u32) -> bool {
     let rd = (op >> 12) & 0xF;
@@ -587,7 +587,7 @@ fn exclusive(tx: &mut Tx, a: u32, op: u32) -> bool {
     true
 }
 
-/// mul and mla.
+/// FableOne: mul and mla.
 fn multiply(tx: &mut Tx, a: u32, op: u32) -> bool {
     let rd = (op >> 16) & 0xF;
     if rd == 15 {
@@ -618,7 +618,7 @@ fn split(tx: &mut Tx, value: Value) -> (Value, Value) {
     (low, tx.b.ins().ireduce(I32, high))
 }
 
-/// umull, umlal, smull, smlal and umaal.
+/// FableOne: umull, umlal, smull, smlal and umaal.
 fn multiply_long(tx: &mut Tx, a: u32, op: u32) -> bool {
     let hi = (op >> 16) & 0xF;
     let lo = (op >> 12) & 0xF;
@@ -659,14 +659,14 @@ fn multiply_long(tx: &mut Tx, a: u32, op: u32) -> bool {
     true
 }
 
-/// The bottom or top halfword of a word, signed, as 64 bits.
+/// FableOne: The bottom or top halfword of a word, signed, as 64 bits.
 fn half(tx: &mut Tx, value: Value, top: bool) -> Value {
     let value = if top { tx.b.ins().ushr_imm(value, 16) } else { value };
     let value = tx.b.ins().ireduce(I16, value);
     tx.b.ins().sextend(I64, value)
 }
 
-/// Keeps the low 32 bits of a sum, setting q when that loses some.
+/// FableOne: Keeps the low 32 bits of a sum, setting q when that loses some.
 fn accumulate(tx: &mut Tx, value: Value) -> Value {
     let low = tx.b.ins().ireduce(I32, value);
     let back = tx.b.ins().sextend(I64, low);
@@ -675,7 +675,7 @@ fn accumulate(tx: &mut Tx, value: Value) -> Value {
     low
 }
 
-/// Saturates to 32 bits, setting q when it has to.
+/// FableOne: Saturates to 32 bits, setting q when it has to.
 fn saturate(tx: &mut Tx, value: Value) -> Value {
     let (most, least) = (tx.b.ins().iconst(I64, i32::MAX as i64), tx.b.ins().iconst(I64, i32::MIN as i64));
     let over = tx.b.ins().icmp(IntCC::SignedGreaterThan, value, most);
@@ -687,7 +687,7 @@ fn saturate(tx: &mut Tx, value: Value) -> Value {
     tx.b.ins().ireduce(I32, clamped)
 }
 
-/// smlaxy, smlawy, smulwy, smlalxy and smulxy. The 32 bit accumulates
+/// FableOne: smlaxy, smlawy, smulwy, smlalxy and smulxy. The 32 bit accumulates
 /// wrap and set q when they overflow.
 fn halfword_multiply(tx: &mut Tx, a: u32, op: u32) -> bool {
     let rd = (op >> 16) & 0xF;
@@ -744,7 +744,7 @@ fn halfword_multiply(tx: &mut Tx, a: u32, op: u32) -> bool {
     true
 }
 
-/// qadd, qsub, qdadd and qdsub.
+/// FableOne: qadd, qsub, qdadd and qdsub.
 fn saturating(tx: &mut Tx, a: u32, op: u32) -> bool {
     let rd = (op >> 12) & 0xF;
     if rd == 15 {
@@ -778,7 +778,7 @@ fn clz(tx: &mut Tx, a: u32, op: u32) -> bool {
     true
 }
 
-/// bx and blx through a register.
+/// FableOne: bx and blx through a register.
 fn branch_exchange(tx: &mut Tx, a: u32, op: u32) -> bool {
     let rm = op & 0xF;
     if (op >> 4) & 0xF == 0b0011 {
@@ -795,7 +795,7 @@ fn branch_exchange(tx: &mut Tx, a: u32, op: u32) -> bool {
     false
 }
 
-/// The ARMv6 media instructions, decoded in zakuro-cpu's order.
+/// FableOne: The ARMv6 media instructions, decoded in zakuro-cpu's order.
 fn media(tx: &mut Tx, a: u32, op: u32) -> bool {
     let op1 = (op >> 20) & 0x1F;
     let op2 = (op >> 5) & 7;
@@ -817,7 +817,7 @@ fn sign_extend_half(tx: &mut Tx, value: Value) -> Value {
     tx.b.ins().sextend(I32, half)
 }
 
-/// Swaps the bytes of each half of a word.
+/// FableOne: Swaps the bytes of each half of a word.
 pub(crate) fn swap_halves(tx: &mut Tx, m: Value) -> Value {
     let low = tx.b.ins().band_imm(m, 0x00FF_00FF);
     let low = tx.b.ins().ishl_imm(low, 8);
@@ -826,7 +826,7 @@ pub(crate) fn swap_halves(tx: &mut Tx, m: Value) -> Value {
     tx.b.ins().bor(low, high)
 }
 
-/// The bottom two bytes swapped and sign extended.
+/// FableOne: The bottom two bytes swapped and sign extended.
 pub(crate) fn swap_signed_half(tx: &mut Tx, m: Value) -> Value {
     let low = tx.b.ins().band_imm(m, 0xFF);
     let low = tx.b.ins().ishl_imm(low, 8);
@@ -836,7 +836,7 @@ pub(crate) fn swap_signed_half(tx: &mut Tx, m: Value) -> Value {
     sign_extend_half(tx, swapped)
 }
 
-/// Packing, the extensions and the reversals. sel and the saturations go to
+/// FableOne: Packing, the extensions and the reversals. sel and the saturations go to
 /// the interpreter.
 fn pack_extend(tx: &mut Tx, a: u32, op: u32, op1: u32, op2: u32) -> bool {
     let rd = (op >> 12) & 0xF;
@@ -921,7 +921,7 @@ fn pack_extend(tx: &mut Tx, a: u32, op: u32, op1: u32, op2: u32) -> bool {
     true
 }
 
-/// smlad, smuad, smlsd, smusd, smlald, smlsld, smmul, smmla and smmls.
+/// FableOne: smlad, smuad, smlsd, smusd, smlald, smlsld, smmul, smmla and smmls.
 fn dual_multiply(tx: &mut Tx, a: u32, op: u32, op1: u32) -> bool {
     let rd = (op >> 16) & 0xF;
     let ra = (op >> 12) & 0xF;
@@ -984,7 +984,7 @@ fn dual_multiply(tx: &mut Tx, a: u32, op: u32, op1: u32) -> bool {
     true
 }
 
-/// The cond 0xF space.
+/// FableOne: The cond 0xF space.
 fn unconditional(tx: &mut Tx, a: u32, op: u32) -> bool {
     if op & 0xFE00_0000 == 0xFA00_0000 {
         // blx to Thumb

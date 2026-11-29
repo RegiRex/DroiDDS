@@ -9,7 +9,7 @@ one starts. Updated 2026-11-28.
 | --- | --- | --- | --- |
 | 1 | Recompiler without a C compiler | Game code becomes machine code inside one library, matching the interpreter | **Done on the PC** |
 | 2 | Runtime runs a ROM from a recompiled image | ROM in, picture/sound/input out, no PC-built parts | **Done on the PC** with the authored test game |
-| 3 | The same on ARM64 | The Thor's processor runs the recompiled code correctly | Next. Needs CI on an ARM64 runner |
+| 3 | The same on ARM64 | An ARM64 processor runs the recompiled code correctly | **Done on ARM64 Linux in CI** (2026-11-28). Not yet on Android |
 | 4 | Library app | Add a ROM, recompile with progress, play, on the Thor | Not started |
 | 5 | Dark Moon recompiles and boots on the Thor | A real game through the whole in-app path; measured time and size | Not started |
 | 6 | Direct display | Frames go to the screen through Vulkan, not through a Bitmap | Not started |
@@ -20,10 +20,8 @@ one starts. Updated 2026-11-28.
 
 In order. Each is small enough to finish and check.
 
-1. **Run the recompiler tests on ARM64.** Add a GitHub Actions job on an
-   ARM64 Linux runner running `cargo test -p droidds-recompiler` and the
-   runtime test with `--features recompiler`. This is the first time the
-   generated ARM64 code actually executes.
+1. ~~Run the recompiler tests on ARM64.~~ Done: the `Recompiler` workflow
+   runs them on x86-64 and ARM64 on every push.
 2. **Cut code size.** Store registers back only where they are live, share
    the slow paths for memory access, and measure again. Target: under half
    the current bytes per instruction.

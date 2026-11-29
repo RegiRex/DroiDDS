@@ -1,5 +1,11 @@
 date,commit,machine,input,arch,threads,functions,instructions,interpreted,code_bytes,bytes_per_instruction,discovery_s,compilation_s,instructions_per_s,notes
-2026-11-28,uncommitted-on-b65bd82,PC x86-64 16 threads,synthetic 20000 random ARM functions,arm64,1,20867,562807,3056,76342156,135.6,0.03,30.28,18586,first working recompiler; cross-compiled not executed
-2026-11-28,uncommitted-on-b65bd82,PC x86-64 16 threads,synthetic 20000 random ARM functions,arm64,16,20867,562807,3056,76342156,135.6,0.03,3.55,158705,first working recompiler; cross-compiled not executed
-2026-11-28,uncommitted-on-b65bd82,PC x86-64 16 threads,synthetic 20000 random ARM functions,x86_64,1,20867,562807,3056,97966872,174.1,0.03,32.93,17089,first working recompiler
-2026-11-28,uncommitted-on-b65bd82,PC x86-64 16 threads,synthetic 20000 random ARM functions,x86_64,16,20867,562807,3056,97966872,174.1,0.03,3.75,150033,first working recompiler
+2026-11-28,388c7b6,PC x86-64 16 threads,synthetic 20000 random ARM functions,arm64,1,20867,562807,3056,76342156,135.6,0.03,30.28,18586,first working recompiler; cross-compiled not executed
+2026-11-28,388c7b6,PC x86-64 16 threads,synthetic 20000 random ARM functions,arm64,16,20867,562807,3056,76342156,135.6,0.03,3.55,158705,first working recompiler; cross-compiled not executed
+2026-11-28,388c7b6,PC x86-64 16 threads,synthetic 20000 random ARM functions,x86_64,1,20867,562807,3056,97966872,174.1,0.03,32.93,17089,first working recompiler
+2026-11-28,388c7b6,PC x86-64 16 threads,synthetic 20000 random ARM functions,x86_64,16,20867,562807,3056,97966872,174.1,0.03,3.75,150033,first working recompiler
+2026-11-28,388c7b6,GitHub x86-64 runner 4 threads,synthetic 20000 random ARM functions,arm64,1,20867,562807,3056,76342156,135.6,0.04,33.40,16850,cross-compiled not executed
+2026-11-28,388c7b6,GitHub x86-64 runner 4 threads,synthetic 20000 random ARM functions,arm64,4,20867,562807,3056,76342156,135.6,0.04,11.90,47281,cross-compiled not executed
+2026-11-28,388c7b6,GitHub x86-64 runner 4 threads,synthetic 20000 random ARM functions,x86_64,1,20867,562807,3056,97966872,174.1,0.04,36.60,15379,
+2026-11-28,388c7b6,GitHub x86-64 runner 4 threads,synthetic 20000 random ARM functions,x86_64,4,20867,562807,3056,97966872,174.1,0.04,13.03,43194,
+2026-11-28,388c7b6,GitHub ARM64 runner 4 threads,synthetic 20000 random ARM functions,arm64,1,20867,562807,3056,76342156,135.6,0.05,37.08,15179,recompiler running on ARM64
+2026-11-28,388c7b6,GitHub ARM64 runner 4 threads,synthetic 20000 random ARM functions,arm64,4,20867,562807,3056,76342156,135.6,0.05,9.34,60244,recompiler running on ARM64

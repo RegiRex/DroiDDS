@@ -17,7 +17,9 @@ members = ["crates/droidds-foundation", "crates/droidds-android-probe",
            # CodexAstraUlt: The per-title Android player uses a generic runtime
            # and a separate FFI library; probe fixtures remain a separate app.
            "crates/droidds-title-runtime", "crates/droidds-title-player",
-           "crates/droidds-runtime-probe", "crates/droidds-recompiler",
+           "crates/droidds-runtime-probe",
+           # FableOne: the on-device recompiler, which makes machine code with no C compiler.
+           "crates/droidds-recompiler",
            "vendor/zakuro/crates/zakuro-core",
            "vendor/zakuro/crates/zakuro-fs", "vendor/zakuro/crates/zakuro-gpu"]
 # CodexAstraUlt: Preserve the default host command while Android explicitly
@@ -62,13 +64,13 @@ sha2 = "=0.10.9"
 [profile.release]
 debug = 1
 
-# The reference interpreter multiplies and accumulates with wrapping in the
+# FableOne: The reference interpreter multiplies and accumulates with wrapping in the
 # builds that ship. Checked builds stop on the same sums, which the
 # recompiler's comparison tests run into.
 [profile.dev.package.zakuro-cpu]
 overflow-checks = false
 
-# The code generator is far too slow unoptimized for tests that compile
+# FableOne: The code generator is far too slow unoptimized for tests that compile
 # thousands of small programs.
 [profile.dev.package.cranelift-codegen]
 opt-level = 2

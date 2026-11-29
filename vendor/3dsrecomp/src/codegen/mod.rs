@@ -136,7 +136,7 @@ const FILE_SIZE: usize = 5_000;
 
 /// the instructions up to which a function another one holds is still
 /// written as a function of its own.
-// DroiDDS: public so the native backend makes the same choice the C one does.
+// FableOne: public so the native backend makes the same choice the C one does.
 pub const OWN_FUNCTION: usize = 128;
 
 /// whether a function becomes C, which it does unless its entry turned
@@ -154,7 +154,7 @@ fn key(address: u32, mode: Mode) -> u32 {
 /// entry of the function that runs it. a jump table's cases and the target
 /// of a tail call turn up both ways, as functions of their own and inside
 /// the function that reaches them.
-// DroiDDS: public so the native backend lays functions out the way the C one does.
+// FableOne: public so the native backend lays functions out the way the C one does.
 pub fn containers(functions: &BTreeMap<u32, &Function>) -> BTreeMap<u32, u32> {
     let mut owners: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
     for (&entry, function) in functions {

@@ -11,7 +11,8 @@ own home-screen app may come later as an extra.
 
 ## Status
 
-Early. What works today, on a development PC:
+Early. What works today, on a development PC and on an ARM64 Linux machine
+in CI:
 
 - A recompiler that turns 3DS ARM and Thumb code straight into machine code
   for ARM64 or x86-64, with no C compiler. Its output is checked against the
