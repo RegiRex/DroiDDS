@@ -10,13 +10,27 @@ one starts. Updated 2026-11-28.
 | 1 | Recompiler without a C compiler | Game code becomes machine code inside one library, matching the interpreter | **Done on the PC** |
 | 2 | Runtime runs a ROM from a recompiled image | ROM in, picture/sound/input out, no PC-built parts | **Done on the PC** with the authored test game |
 | 3 | The same on ARM64 | An ARM64 processor runs the recompiled code correctly | **Done on ARM64 Linux in CI** (2026-11-28). Not yet on Android |
-| 4 | Library app | Add a ROM, recompile with progress, play, on the Thor | Built and published as 0.1.0-alpha.1; waiting for the first run on the Thor |
-| 5 | Dark Moon recompiles and boots on the Thor | A real game through the whole in-app path; measured time and size | Not started |
+| 4 | Library app | Add a ROM, recompile with progress, play, on the Thor | **Done.** 0.1.0-alpha.2 added, recompiled and ran Dark Moon on the Thor (2026-11-29) |
+| 5 | Dark Moon recompiles and boots on the Thor | A real game through the whole in-app path; measured time and size | Ran 105 s natively with no errors at 21.45% speed. Recompile time and size not yet reported (they are in the device's `recompiles.csv`) |
 | 6 | Direct display | Frames go to the screen through Vulkan, not through a Bitmap | Not started |
 | 7 | Graphics speed | GPU vertex shaders working on the Thor; pipelines off the frame path | Not started |
 | 8 | Playable segment | Dark Moon playable for a defined stretch at full speed with sound and saves | Not started |
 
 ## Next tasks
+
+From the first device run (see `docs/logs/device-runs.csv`):
+
+- **Graphics is the whole problem, as before.** Of 103 s, about 90 s was
+  inside system calls: 56 s processing graphics commands (28 s interpreting
+  vertex shaders on the CPU, 11 s decoding their inputs, 9 s placing
+  vertices), 23 s in display transfers, 9 s in texture copies. Guest code
+  was about 13% of the time. Milestones 6 and 7 are what move the speed.
+- **Find the 9.0 million instructions that ran in the interpreter** (0.48%).
+  The PC-built code interpreted 0.2 million in a similar run, so the new
+  recompiler is missing some entry points the C route had. Compare the entry
+  tables for the same code.
+
+The earlier list:
 
 In order. Each is small enough to finish and check.
 

@@ -5,6 +5,7 @@ newest last. Each file names its columns in its first line.
 
 | File | What it records |
 | --- | --- |
+| [device-runs.csv](device-runs.csv) | Every run of the app on the Thor that a report came back from |
 | [recompiler.csv](recompiler.csv) | Recompiler speed and output size |
 | [tests.csv](tests.csv) | Test suite results per commit |
 | [prototype-device-runs.csv](prototype-device-runs.csv) | Every run of the old PC-built prototype on the Thor, made from the raw reports |
