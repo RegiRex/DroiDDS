@@ -2,12 +2,13 @@
 
 <!-- CodexAstraUlt: Make the owner's clarified end-user workflow authoritative
 while preserving the earlier per-title validation and graphics findings. -->
-**Product clarification, November 28:** the target is one permanently signed
-Android app that opens, prepares/compiles and runs games on the Thor. The current
-host-prepared per-title APK is a validation path. Read
-[ON_DEVICE_NATIVE_APP_PLAN.md](ON_DEVICE_NATIVE_APP_PLAN.md) for the staged
-on-device architecture and [ANDROID_RELEASE_SIGNING.md](ANDROID_RELEASE_SIGNING.md)
-for stable signing. A laptop game copy is not part of the intended user flow.
+**Current scope:** this file preserves version-specific Peanuts/source research
+and measured graphics findings. Product decisions now live in
+[PRODUCT_VISION.md](PRODUCT_VISION.md), [PROJECT_DIRECTION.md](PROJECT_DIRECTION.md)
+and [ARCHITECTURE.md](ARCHITECTURE.md): the Android app compiles imported 3DS games
+into signed standalone game APKs. The earlier universal-launcher interpretation
+and any instruction to defer the builder beyond beta are superseded. A laptop
+game copy is not part of normal product use.
 
 <!-- CodexAstraUlt: Extend the original version-specific research with the November audit, without rewriting its earlier evidence. -->
 **November 28 update:** the
@@ -249,11 +250,15 @@ pause/resume, synchronization and both-screen correctness work. Measure the UI
 cost first; the recorded scanout cost alone does not justify making this the
 first performance rewrite.
 
-A generic launcher with validated title packs is a possible later usability
-change. It does not itself accelerate graphics or CPU execution. An on-device
-builder would also add compiler/toolchain storage and thermal costs. Keep the
-working desktop preparation and compatible per-title APK updates while the
-runtime becomes playable; neither packaging change is required for 0.1.0.
+<!-- CodexAstraUlt: Remove the earlier deferral of the on-device builder because
+it conflicts with the owner's explicit standalone-APK product and beta gates. -->
+On-device whole-game compilation and signed standalone game APK generation are
+now core product requirements, not an optional launcher improvement after beta.
+Keep the desktop pipeline as a development reference while implementing the
+Android-hosted compiler and packaging stages. Account for their storage, memory
+and thermal costs, and preserve graphics work as a separate measured track.
+The [roadmap](ROADMAP.md) requires the complete device-to-APK-to-independent-game
+path before the first limited beta.
 
 ## Acceptance and reuse boundaries
 

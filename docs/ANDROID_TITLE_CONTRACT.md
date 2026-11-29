@@ -1,12 +1,20 @@
-# Android title candidate implementation contract
+# Existing Android player implementation contract
 
 <!-- CodexAstraUlt: Implement the missing Android product path in parallel with
 private diagnosis. This contract defines interfaces, not completed qualification. -->
-The owner requests that cloud development continue before another isolated local
-handoff. The next candidate uses a separate per-title app with the existing
-loader/HLE/PICA runtime, installer-owned ARM64 native code, app-private matching
-input and durable saves. Public tests and APKs contain only authored inputs.
-The existing probe and its regression inventory remain separate.
+This describes the **implemented host-built per-title prototype**, including its
+current manifest/FFI and matching-input import. It is a reference for reusable
+player code, not the new product's build/output contract or a task to replay.
+The new Android application compiles games on-device into standalone APKs; see
+[ARCHITECTURE.md](ARCHITECTURE.md) and [APK_BUILD_CONTRACT.md](APK_BUILD_CONTRACT.md).
+
+<!-- CodexAstraUlt: Preserve actual runtime interfaces while identifying the
+new generated-player adapters rather than claiming a docs-only migration. -->
+The prototype requires a second matching-game import and derives its application
+ID from the packaged title. The new contract adds a self-contained payload and
+a separate generated-app namespace. Those adapters are not implemented by this
+document. Installer-owned ARM64 native code, services/PICA runtime and durable
+game-local saves remain useful. Public tests/releases contain only authored inputs.
 
 ## Package manifest
 
@@ -116,7 +124,7 @@ The open function retains renderer values `0=software`, `1=Vulkan automatic`;
 `2=Vulkan CPU vertices` and `3=Vulkan GPU vertices` select the explicit policies.
 Other values reject before admission and clear the output ownership token.
 Use `TitleNative` in Java package `org.droidds.probe` to reuse existing plain Java
-screen/audio helpers without copying them. The installed application ID remains
+screen/audio helpers without copying them. The prototype application ID remains
 `org.droidds.title.t<program_id>`; it does not replace the probe application.
 
 ## Import, frontend and persistence
@@ -142,21 +150,21 @@ and direct Vulkan presentation remain outside this candidate.
 
 <!-- CodexAstraUlt: Reuse prepared C while binding a distinct Bionic target;
 the owner's completed x86-64 library remains untouched and cannot run on Thor. -->
-Separate Android compilation tooling consumes the existing preparation manifest
+Separate host-side Android compilation tooling consumes preparation manifests
 and sources, using NDK 27.3.13750724, ARM64/API29, the existing floating-point
-contract, bounded resumable jobs and identity receipts. Do not modify the six
-historical host compilation-contract helpers. Package the new player runtime,
-JNI bridge and exactly one audited title library, with a separate inventory,
-16 KiB ELF/ZIP alignment, manifest asset and required notices.
+contract, bounded resumable jobs and identity receipts. The current package
+contains the player runtime, JNI bridge and one audited title library, with
+16 KiB ELF/ZIP alignment, a manifest asset and required notices. These validated
+boundaries guide the new Android-hosted builder; desktop executables are not
+on-device compiler components.
 
 A stable per-title package and an explicitly selected owner-local signing profile
 permit upgrades without clearing data. Public original-fixture candidates use a
 separate diagnostic identity. Record only public certificate fingerprints.
 No private sources, game data, native artifacts or signing secrets go to CI.
 
-The first cloud gate is the actual generic session/import/package path exercised
-with original inputs, host pixel/audio/control oracles, malformed identity and
-cancel/restart/preservation tests, ARM64 cross-build and package audits. Device
-execution, private boot, save retention across actual installation, sustained
-playability and Thor performance remain separate unperformed gates. A candidate
-version is not completion of the roadmap's 0.0.7 owned-game boot milestone.
+Historical original-fixture and private-menu results live in their build/device
+records. They do not qualify the new generated payload, application namespace,
+on-device compilation, independent installation or save-preserving rebuild.
+Use the current [roadmap](ROADMAP.md) and [test strategy](TEST_STRATEGY.md) for
+those gates rather than replaying the old 0.0.7 bring-up sequence.

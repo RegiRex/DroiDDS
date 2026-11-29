@@ -1,5 +1,14 @@
 # Local Dark Moon decoder-completion investigation
 
+<!-- CodexAstraUlt: Mark the previous host/private-title procedure as historical
+so its embedded next-task commands do not govern a new session or APK-builder work. -->
+**Historical development reference.** The procedures below belong to the earlier
+host/private-title investigation. Their next-task wording is not current guidance
+or device authorization. Use [DEVELOPMENT_HANDOFF.md](DEVELOPMENT_HANDOFF.md),
+[PROJECT_DIRECTION.md](PROJECT_DIRECTION.md) and [ROADMAP.md](ROADMAP.md) to develop
+the Android application that compiles games into standalone APKs. No previous
+machine, local file, conversation or test batch is assumed available.
+
 <!-- CodexAstraUlt: Retain the completed decoder task as history and route
 continuation to selected-screen and DSP evidence after successful drawing. -->
 This batch is complete; its findings are published in `a9b9cb1`. The current

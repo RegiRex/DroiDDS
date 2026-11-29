@@ -1,5 +1,13 @@
 # Isolated Android build tools
 
+<!-- CodexAstraUlt: Scope the old installer to host development rather than the
+product or a presumed OS/session; Android-hosted compiler work is a separate gate. -->
+**Host-development reference.** These Linux x86-64 tools support existing
+cross-build tests. They are not the compiler shipped in the Android APK builder,
+and their installation is not the default task for a new developer session.
+Follow [DEVELOPMENT_HANDOFF.md](DEVELOPMENT_HANDOFF.md) and use this procedure only
+when the selected host task requires its prerequisites.
+
 <!-- CodexAstraUlt: Resolve the owner's missing Android prerequisites in one
 owned directory without modifying the system or an existing Rust installation. -->
 Use this setup when the Android title build reports a missing Rust Android
@@ -69,7 +77,7 @@ laptop's DNS or proxy configuration. Successful cloud setup does not validate
 the laptop's connectivity.
 
 If setup has failed this way inside local Codex, the owner can run the same
-setup once in a normal, authorized Nobara terminal. Open Terminal/Konsole in the
+setup once in a normal, authorized terminal on the supported Linux host. Open it in the
 DroiDDS checkout containing `Cargo.toml` and `tools/`, then run:
 
 ```bash

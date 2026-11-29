@@ -1,5 +1,14 @@
 # Private title reconnaissance on Linux
 
+<!-- CodexAstraUlt: Mark the previous host/private-title procedure as historical
+so its embedded next-task commands do not govern a new session or APK-builder work. -->
+**Historical development reference.** The procedures below belong to the earlier
+host/private-title investigation. Their next-task wording is not current guidance
+or device authorization. Use [DEVELOPMENT_HANDOFF.md](DEVELOPMENT_HANDOFF.md),
+[PROJECT_DIRECTION.md](PROJECT_DIRECTION.md) and [ROADMAP.md](ROADMAP.md) to develop
+the Android application that compiles games into standalone APKs. No previous
+machine, local file, conversation or test batch is assumed available.
+
 <!-- CodexAstraUlt: Introduce the implemented bounded host diagnostic slice
 without treating it as the planned native-title builder or Android milestone. -->
 As of 2026-10-20 (America/New_York), `tools/run_private_title.py` runs an owned,

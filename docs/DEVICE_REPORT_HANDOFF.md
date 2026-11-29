@@ -1,8 +1,8 @@
-# Transfer local device evidence to cloud development
+# Share device evidence between development sessions
 
 <!-- CodexAstraUlt: The owner requests delivery of needed reports after local
 tests; distinguish reviewed diagnostic evidence from private game/build data. -->
-Report delivery is part of the local test task. Use the existing GitHub access
+Report delivery is part of an authorized test task. Use available GitHub access
 to publish reviewed diagnostic copies in **`RegiRex/DroiDDS`**. This lets the cloud
 session read them without asking the owner to find and attach files. The owner's
 instruction authorizes this diagnostic transfer; no separate confirmation is
@@ -19,9 +19,13 @@ separate reports; filenames alone do not establish their package or session.
 For an already completed test, use the existing files. Do not rerun the test
 merely because a report was not uploaded.
 
-For the current comparison, deliver both CPU and GPU JSON reports, one short
-`android-title-build-summary.md`, and a bounded failure log only if needed to
-explain an error. Include a failed or incomplete report as such; do not replace
+<!-- CodexAstraUlt: Remove the stale mandatory CPU/GPU comparison; export only
+the approved current gate's build, installation and execution evidence. -->
+Deliver the reports required by the selected roadmap gate, one short summary,
+and a bounded failure excerpt only when needed to explain an error. A compiler
+or packaging report does not establish installation or game execution. Do not
+start a GPU comparison or replay a game because an old example used both routes.
+Include a failed or incomplete report as such; do not replace
 it with a later successful run. Routine UI XML, screenshots, video and broad
 system logs are not needed for timing analysis.
 

@@ -1,20 +1,98 @@
-# DroidDS validation and measurement
+# DroiDDS validation and measurement
 
 <!-- CodexAstraUlt: Define observable correctness, cold rendering and sustained-memory gates before device optimization; carry forward the owner's temporal moon correction. -->
 
+<!-- CodexAstraUlt: Apply the standalone APK-builder product boundary and remove
+the historical private-host requirement; actual device work has a stated purpose
+and owner-authorized scope, independent of a previous session or machine. -->
 These are planned checks, not test results. Public tests use original or explicitly
-licensed fixtures. Private title execution stays on the owner's local machine.
+licensed fixtures. Follow [PRODUCT_VISION.md](PRODUCT_VISION.md),
+[PROJECT_DIRECTION.md](PROJECT_DIRECTION.md), [ARCHITECTURE.md](ARCHITECTURE.md),
+[APK_BUILD_CONTRACT.md](APK_BUILD_CONTRACT.md) and [ROADMAP.md](ROADMAP.md).
+The product gate is **Android-hosted compilation into a signed standalone game
+APK**, followed by independent installed-game execution. A host-built title,
+native library, in-process cache or successful package audit alone cannot pass it.
+
+Do portable source, fixture, compiler-contract and package tests in the cloud
+first. Actual Android compilation, installation, lifecycle and performance require
+an authorized device batch; private titles require authorized private inputs.
+Neither a specific laptop OS nor historical preparations, tools or paths are a
+test prerequisite. Private inputs and derived output stay outside public source
+and CI, on the owner-authorized system used for the test.
 
 ## Evidence levels
 
 Record each claim as source-inspected, built, synthetic-tested, private-title-tested
-or device-qualified. An upstream compatibility label is not a DroidDS result.
+or device-qualified. An upstream compatibility label is not a DroiDDS result.
 Differential agreement is not independent hardware correctness; add known expected
 outputs derived from specifications or independently established reference cases.
 
 For every run record source/ABI/toolchain versions, test count, pass/fail/skip/
 inconclusive counts and backend initialization. Required GPU and C-layout tests
 must not return success without running. Keep invalid test runs out of benchmarks.
+
+## Android APK-builder gates
+
+<!-- CodexAstraUlt: Require an actual Android compile/package/sign/install chain
+and a self-contained installed game, not a renamed library or universal launcher.
+Map failures and evidence to the same B0–B5 gates used by the delivery roadmap. -->
+| Gate | Required experiment | Evidence and negative controls |
+| --- | --- | --- |
+| B0: reusable build contract | Fresh authored input goes through inspect, prepare, compile, link, package, sign and independent verification in the host harness. | Bind exact input/revision, producer/runtime/ABI, options, package/version, public certificate and output hashes. Missing/changed sources, malformed manifests, stale objects, wrong ABI, tampered APK or rejected signature never publish a completed output. Label host execution accurately. |
+| B1: compilation on Android | The builder running on Android ARM64 generates new native code and a signed authored-game APK from the selected input. | Record compiler host ABI and invocation, stage outcomes, elapsed time, resource peaks and exported bytes. Verify output signature, Android manifest, libraries/dependencies, alignment, payload and notices. No remote compilation, reused host-generated objects or mock compiler may stand in for this result. |
+| B2: installation and independence | Android installs that generated APK through its ordinary install flow; the game starts from its own icon and exercises exact image, input, audio and save oracles. | Record actual installed package/version/certificate and APK identity, not just the installer intent. Installer denial/cancellation remains a distinct outcome. The game works offline with the builder stopped and its work directory unavailable; generated native code loads from installer-owned nativeLibraryDir. |
+| B3: durable jobs and updates | Cancel/resume jobs, recover after process death, reuse compatible work and install a second generated version. | Bound storage/memory; reject corrupt or identity-mismatched cache/receipts; keep originals and last good APK intact. Same package/key plus higher version preserves fixture saves. Wrong key, downgrade and changed package cannot masquerade as a compatible update. |
+| B4: private title generation | Repeat the full on-device generation/install route for an explicitly supported Dark Moon revision. | Record private input identity, compiler/runtime identities, limits, output certificate/hash and the interactive route. Record a real first blocker; compiler success, menu boot and general playability remain separate claims. |
+| B5: first playable beta | The generated game completes the declared sustained gameplay, save/relaunch and update route. | Correct visuals/controls, reliable audio, measured real-time speed, cold graphics behavior and bounded resources at declared settings. Apply the runtime protocols below; B0–B4 completion does not waive them. |
+
+Use a small authored fixture first. Its source must be newly prepared and compiled
+on Android in B1; warm-cache or resume tests are additional distinct runs. B0
+prepares the experiment but does not establish compiler executability under
+Android's ABI, process and execution restrictions. The builder's writable work
+cache is a build artifact store, not the required execution location for games.
+
+### Standalone game payload and builder independence
+
+<!-- CodexAstraUlt: Make standalone mean the game carries its required data and
+can outlive the builder, while isolating destructive lifecycle experiments to
+disposable original fixtures and preserving real owner keys and saves. -->
+The initial generated-game contract includes its runtime, native title library,
+required game payload and resources in the APK. Test first launch offline with
+the original picker grant unavailable and no builder service or process running.
+After verified extraction, subsequent launches must remain independent too.
+Check payload hashes, transactional extraction, process interruption and low
+storage; a corrupt or incomplete extraction cannot be admitted as a game.
+Package-size rejection must use the declared supported envelope, not an invented
+universal Android limit or an undeclared external asset dependency.
+
+After B2's stop/workspace-unavailable test, perform the stronger **builder
+uninstall** test using only an isolated authored-fixture installation, disposable
+signing material and disposable builder data. Preserve the generated game and its
+save marker; it must still launch, render, produce expected audio and retain the
+save. This is a planned destructive fixture test, not permission to uninstall an
+owner's real builder or game. It must not consume or clear private saves or keys.
+
+### Signing identity and recovery
+
+<!-- CodexAstraUlt: Separate project builder-release identity from generated-game
+owner identity and prove recovery rather than assuming key creation is enough. -->
+Verify builder updates against the configured project release certificate. Never
+bundle its private key or release credentials in a builder, generated game, report
+or test asset. Generated games use the selected owner's persistent signing key;
+changing a game's input revision must not silently invent a new package or key.
+
+With disposable fixture keys, test creation/import, protected export or backup,
+restore into a fresh builder state, and a subsequent generated-game update signed
+with the same certificate. Restore package/version records or recover them through
+a defined verified process so the update has a higher version and the same game
+identity. Prove that saves survive. Missing/corrupt/wrong keys, invalid credentials
+and partial recovery must fail clearly without substituting a fresh signer.
+Do not include keys or passwords in public evidence; public fingerprints suffice.
+
+Cancellation and build-cache cleanup must not delete owner signing material,
+completed exported APKs or installed-game saves. Builder uninstall can remove its
+private data, so recoverability must be established by the tested owner backup
+design; it cannot be promised from a non-exportable key with no recovery path.
 
 ## CPU and loader matrix
 
@@ -77,17 +155,24 @@ before acceptance. Recovering on exit alone does not prove bounded gameplay memo
 
 Provisional logging policy: one writer, size-bounded current/prior files, aggregate
 metrics at an existing cadence, and incident-only bounded evidence. Set concrete
-file/retention and queue limits in DDS-008 using measured overhead. Trace mode is
+file/retention and queue limits in RUN-004 using measured overhead. Trace mode is
 off by default, stops at its byte/record cap and exports only on request. Measure
 logging enabled/disabled; a provisional target is under 1% workload overhead within
 measurement uncertainty. Do not add a separate periodic writer to meet this test.
 
 ## Device protocol
 
-One local coordinator owns the Thor. Confirm authorized ADB, exact package and
-signing identity, driver, physical display layout, resolution, speed limit, power
+<!-- CodexAstraUlt: Use the authorized device and exact experiment, not a stale
+Thor menu replay or presumed connection carried over from a different session. -->
+One coordinator owns each authorized device batch. Establish the stated purpose,
+source/build identity, expected outcomes and bounded stop conditions before work.
+Confirm available authorized access, exact builder/game package and
+signing identities, driver, physical display layout, resolution, speed limit, power
 mode, fan policy, battery/charging and available thermal readings. Missing sensors
 are unknown, not evidence of a cool device. Preserve saves and unrelated caches.
+An old connection, cable or another agent's device access does not establish this
+session's reachability or permission. Follow the owner's current authorization;
+do not schedule historical CPU/GPU trials or reinstall old candidates by default.
 
 Distinguish these conditions instead of calling all of them cold:
 
@@ -152,7 +237,7 @@ Use separate matching temporal captures for the opening moon and laboratory ghos
 The owner's Uberhar Native reference has no observed moon flashing; Combo does.
 Do not infer flashing from a faceted still or compare different animation phases.
 Document moon flashing, ghost corruption and performance independently. A fix to
-one symptom does not clear the other. Confirm whether DroidDS exhibits each fault
+one symptom does not clear the other. Confirm whether DroiDDS exhibits each fault
 before assigning the old Uberhar diagnosis to a different architecture.
 
 Brief visual capture may be separated from timing runs if recording changes
@@ -168,8 +253,19 @@ corruption and interrupted save writes. Device tests cover Android process death
 and app-private recovery. Do not uninstall to solve a signing mismatch or use
 force-stop as evidence of a normal clean shutdown.
 
+<!-- CodexAstraUlt: Separate builder shutdown used to prove game independence
+from a game's normal-exit oracle, and retain reports without runtime log bloat. -->
+Builder stop/unavailability in B2 is deliberate dependency testing, not evidence
+of a clean game shutdown. Collect the game report after normal stop when testing
+normal lifecycle behavior. Reports distinguish builder stage failure, installer
+outcome, admission failure and runtime failure. Preserve the first useful failure
+without repeated unchanged runs or continuous per-draw tracing.
+
 Public CI/release artifacts contain only generic tools/runtime and licensed
-synthetic fixtures. Private title APKs and derived code remain local. Before a
-release claim, require the matching source tests, actual device evidence, notice
-inventory, artifact checks and version/signing continuity. A build success is not
-a playability result.
+synthetic fixtures. Private title APKs and derived code remain on the authorized
+private system. Before a builder-release claim, require matching source tests,
+notice inventory, artifact checks and builder version/signing continuity; describe
+unperformed Android generation gates honestly. Before a standalone-game or beta
+claim, require the appropriate actual B1–B5 evidence and game signing/update/save
+continuity. A host build, APK installation or version number is not a playability
+result.

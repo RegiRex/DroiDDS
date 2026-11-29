@@ -2,11 +2,21 @@
 
 <!-- CodexAstraUlt: Replace throwaway public release keys with a recoverable,
 certificate-pinned identity while preserving authored-fixture publication checks. -->
-The owner requests normal in-place updates from a single long-lived DroiDDS app.
-Keep both its signing key and application ID stable:
-**`org.droidds.title.t000400000d5d0006`**. The suffix is historical; the planned
-multi-title launcher will keep this ID while separating imported title IDs from
-Android package identity. Every update must use a higher version code.
+This procedure manages the **project's public builder-app signer**, not the
+private keys used by owners to sign generated games. Keep the builder's key and
+application ID stable: **`org.droidds.title.t000400000d5d0006`**. The suffix is
+historical. Generated game APKs use a separate identity/signing contract in
+[APK_BUILD_CONTRACT.md](APK_BUILD_CONTRACT.md). Every update of either kind of app
+must retain its appropriate identity and signer and use a higher version code.
+
+<!-- CodexAstraUlt: Correct the earlier one-launcher signing interpretation;
+the Android builder must never carry the project's private release identity. -->
+The intended product compiles a supplied 3DS game on Android and outputs its
+standalone APK. The builder needs an on-device owner-key manager and game-package
+version ledger; those are planned work, not features of this host enrollment
+helper. Never ship the project release private key in the builder or use a new
+temporary key for each generated game build. Owner key backup/restore must
+preserve the update chain independently of the builder installation.
 
 ## Current status and the one-time transition
 
@@ -32,9 +42,10 @@ if the old key is unavailable. Do not automatically uninstall/clear data or
 claim key rotation bypasses this: rotation also needs the old signing material.
 Preserve the separate private Dark Moon app and its data.
 
-Stable signing does not turn the current authored test app into an arbitrary
-3DS launcher. Follow [the on-device plan](ON_DEVICE_NATIVE_APP_PLAN.md) for that
-separate implementation. No laptop game copy is needed for release-key setup.
+Stable signing does not turn the current authored test app into the Android APK
+builder. Follow [the architecture](ARCHITECTURE.md) for that implementation.
+This enrollment procedure is used when a public release needs it; it is not the
+default task for a new session. No game file is needed for release-key setup.
 
 ## One-time owner-local provisioning
 
@@ -42,8 +53,9 @@ separate implementation. No laptop game copy is needed for release-key setup.
 GitHub encrypted secrets are deployment storage, not a recoverable backup. -->
 Use a fresh owner-private directory outside Git. The helper requires Python and
 JDK `keytool`; it does not require a game, Android SDK/NDK, Rust or the full old
-build setup. Reuse existing tools. On the owner's Omarchy host, discover installed
-Java first. If absent, obtain only the needed JDK component from a verified source
+build setup. Reuse existing tools. Discover Java on the actual development host
+first; do not assume another session's OS or installation. If absent, obtain only
+the needed JDK component from a verified source
 in an owned location; do not silently install the complete historical toolchain.
 The pinned JDK source is recorded in `tools/android_title_toolchains.json`.
 
@@ -94,10 +106,11 @@ names are confirmed/unconfirmed. Do not generate another key or delete secrets
 blindly to make a retry pass. Resolve the partial enrollment deliberately using
 the same private material. GitHub will not return stored secret values.
 
-Cloud access in the current session cannot establish the repository's Actions
-secret state: the metadata request was denied. This is not evidence the repository
-has no secrets. Use authorized local access; if that is also blocked, report the
-exact access requirement without exposing credentials.
+An earlier session could not establish the repository's Actions secret state
+because its metadata request was denied. That historical result does not describe
+the current session's access or prove that no secrets exist. Check authorized
+access only when this release-enrollment task is actually needed; report a real
+blocker without exposing credentials.
 
 After enrollment succeeds, review the helper's public candidate and copy only
 its contents into `tools/android_public_signing.json`. Confirm the stable package

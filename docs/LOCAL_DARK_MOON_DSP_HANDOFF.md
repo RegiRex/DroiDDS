@@ -1,5 +1,14 @@
 # Local Dark Moon voice-publication investigation
 
+<!-- CodexAstraUlt: Mark the previous host/private-title procedure as historical
+so its embedded next-task commands do not govern a new session or APK-builder work. -->
+**Historical development reference.** The procedures below belong to the earlier
+host/private-title investigation. Their next-task wording is not current guidance
+or device authorization. Use [DEVELOPMENT_HANDOFF.md](DEVELOPMENT_HANDOFF.md),
+[PROJECT_DIRECTION.md](PROJECT_DIRECTION.md) and [ROADMAP.md](ROADMAP.md) to develop
+the Android application that compiles games into standalone APKs. No previous
+machine, local file, conversation or test batch is assumed available.
+
 <!-- CodexAstraUlt: Preserve the completed task as history and direct new work
 to the guest producer after runs 017–018 found no voice writes in either bank. -->
 **Completed as a bounded diagnostic in batch-005, runs 017–018.** Read the
