@@ -1,5 +1,11 @@
 # Android-generated game APK contract
 
+> **Not the product. Deferred add-on.** DroiDDS launches games from inside
+> one app; see [PRODUCT_VISION.md](PRODUCT_VISION.md). On 2026-11-28 the owner
+> said exporting a game as its own home-screen APK would be an acceptable
+> extra later. This document is kept as the starting point for that extra and
+> describes nothing that is being built now.
+
 <!-- CodexAstraUlt: Specify the owner's standalone per-game APK output and its
 on-device build boundary. This proposed contract does not claim the present
 desktop Python packager is already an Android builder. -->

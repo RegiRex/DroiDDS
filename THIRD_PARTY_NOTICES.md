@@ -163,6 +163,23 @@ These source archives contain the covered files and their notices. Any future
 modification to those covered files must also preserve source availability; this
 record does not apply MPL to unrelated original DroidDS code.
 
+## On-device recompiler dependencies
+
+`crates/droidds-recompiler` uses the Cranelift code generator, version 0.135.10
+(`cranelift-codegen`, `cranelift-frontend` and their supporting crates,
+`regalloc2`, `target-lexicon`, `wasmtime-internal-core`), licensed
+**Apache-2.0 WITH LLVM-exception**. Their other dependencies resolved on
+2026-11-28 are permissively licensed: MIT or Apache-2.0 (`allocator-api2`,
+`arbitrary`, `bumpalo`, `cfg-if`, `equivalent`, `fnv`, `gimli`, `hashbrown`,
+`indexmap`, `libc`, `log`, `rustc-hash`, `smallvec`), MIT (`libm`) and Zlib
+(`foldhash`).
+
+These are behind the `recompiler` feature of `droidds-title-runtime` and are
+**not part of any published APK yet**. The existing per-title packaging
+refuses a graph containing them. Before the first app build that includes the
+recompiler ships, each of these packages needs its entry, with licence files
+and hashes, in `tools/android_registry_notices.json` or its replacement.
+
 ## Android distribution bundle
 
 <!-- CodexAstraUlt: Include supplied runtime/toolchain notices in addition to

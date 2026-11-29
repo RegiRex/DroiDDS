@@ -1,0 +1,63 @@
+//! From a title's file to its recompiled code.
+
+use std::path::Path;
+use std::time::{Duration, Instant};
+
+use recomp3ds::rom::Title;
+use recomp3ds::{discover, Mods};
+
+use crate::{compile, Arch, Image, Progress};
+
+/// What recompiling a title took, besides the image.
+#[derive(Debug, Clone, Copy)]
+pub struct Timing {
+    /// Reading the title and finding its functions.
+    pub discovery: Duration,
+    /// Generating and linking the machine code.
+    pub compilation: Duration,
+}
+
+/// Recompiles the executable of the title in a file. Its modules, which a
+/// title loads wherever it likes while it runs, stay with the interpreter
+/// for now.
+pub fn recompile(
+    rom: &Path,
+    arch: Arch,
+    threads: usize,
+    progress: &(dyn Fn(Progress) + Sync),
+) -> Result<(Image, Timing), String> {
+    let started = Instant::now();
+    let title = Title::load(rom).map_err(|error| error.to_string())?;
+    let mut programs = recomp3ds::programs(&title, Mods::default()).map_err(|error| error.to_string())?;
+    if programs.is_empty() {
+        return Err("the title has no executable".into());
+    }
+    let (_, program) = programs.swap_remove(0);
+    let analysis = discover::analyze(&program);
+    let discovery = started.elapsed();
+    let started = Instant::now();
+    let mut image = compile(&program, &analysis, arch, threads, progress)?;
+    image.program_id = title.program_id();
+    Ok((image, Timing { discovery, compilation: started.elapsed() }))
+}
+
+/// Recompiles a title into a file, which appears under its name only once
+/// it is complete.
+pub fn recompile_to(
+    rom: &Path,
+    output: &Path,
+    arch: Arch,
+    threads: usize,
+    progress: &(dyn Fn(Progress) + Sync),
+) -> Result<(Image, Timing), String> {
+    let (image, timing) = recompile(rom, arch, threads, progress)?;
+    let mut partial = output.as_os_str().to_owned();
+    partial.push(".partial");
+    let partial = Path::new(&partial);
+    let written = std::fs::write(partial, image.to_bytes()).and_then(|_| std::fs::rename(partial, output));
+    if let Err(error) = written {
+        let _ = std::fs::remove_file(partial);
+        return Err(format!("the recompiled code could not be kept: {error}"));
+    }
+    Ok((image, timing))
+}

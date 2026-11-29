@@ -1,65 +1,53 @@
 # DroiDDS
 
-<!-- CodexAstraUlt: Replace the release-by-release continuation page with the
-correct product entry point: an Android compiler that produces game APKs. -->
-**Compile a 3DS game into its own native Android APK, on Android.**
+**Play 3DS games as native code on Android.** Add a game you own to the app.
+DroiDDS recompiles the game's ARM code into native ARM64 code on the device,
+keeps the result, and runs the game from its library.
 
-DroiDDS is being developed as an Android application that imports a supported
-3DS game, performs whole-game ahead-of-time compilation, and produces a signed,
-installable game APK. Install that APK and launch the game independently of the
-builder. Initial compilation time is expected; progress, resumable work and
-reuse of completed compilation are product requirements.
+**Add game → recompile on the device → play from the app.**
 
-**Import → inspect → compile → package/sign → install → play.**
+No PC is involved, and no per-game app is installed. Exporting a game as its
+own home-screen app may come later as an extra.
 
-The approach takes inspiration from Peanuts Native while addressing the different
-3DS ARM/Thumb CPU and PICA graphics. Generated games include a compatibility
-runtime for console services, graphics, audio and input. Native compilation does
-not by itself guarantee shader coverage, correct visuals or playable performance.
+## Status
 
-## Design and development
+Early. What works today, on a development PC:
 
-<!-- CodexAstraUlt: Provide one authoritative reading order for a different
-Codex session/device without inheriting old OS paths or host-game build tasks. -->
-| Document | Purpose |
+- A recompiler that turns 3DS ARM and Thumb code straight into machine code
+  for ARM64 or x86-64, with no C compiler. Its output is checked against the
+  reference interpreter on thousands of random programs.
+- The game runtime (3DS kernel and services, PICA graphics on Vulkan, audio,
+  input, saves) loading that recompiled code and running an authored test
+  game with the correct picture, sound and input.
+
+What does not exist yet: the Android app with a game library, recompiling on
+the Thor itself, and playable speed. An earlier PC-built prototype ran
+Luigi's Mansion: Dark Moon to its menus on the AYN Thor at about 18% speed;
+nearly all of that time went to graphics, which is the next big problem after
+the app itself.
+
+See [the roadmap](docs/ROADMAP.md) for what comes next.
+
+## Documents
+
+| Document | What it covers |
 | --- | --- |
-| [Vision and mission](docs/PRODUCT_VISION.md) | Product, user experience and success criteria |
-| [Project direction](docs/PROJECT_DIRECTION.md) | Decisions, reuse boundaries and next implementation focus |
-| [Architecture](docs/ARCHITECTURE.md) | Android builder, compiler, APK output and independent player |
-| [Generated APK contract](docs/APK_BUILD_CONTRACT.md) | Payload, identity, signing, installation, updates and resource limits |
-| [Roadmap](docs/ROADMAP.md) | Staged gates toward the first usable builder and playable beta |
-| [Implementation backlog](docs/BACKLOG.md) | Bounded work packets and acceptance checks |
-| [Test strategy](docs/TEST_STRATEGY.md) | Compiler correctness, APK independence, gameplay and performance |
-| [Start a separate development session](docs/DEVELOPMENT_HANDOFF.md) | Self-contained handoff with no previous-chat or machine dependency |
+| [Product](docs/PRODUCT_VISION.md) | What DroiDDS is and how it should behave |
+| [Architecture](docs/ARCHITECTURE.md) | The parts and how they fit |
+| [Recompiler](docs/RECOMPILER.md) | How game code becomes native code |
+| [Roadmap](docs/ROADMAP.md) | Milestones and the current task list |
+| [Logs](docs/logs/) | Measurements, one row per build |
+| [Working instructions](CLAUDE.md) | Rules for whoever develops this |
 
-## Current implementation
+Older documents under `docs/` record the PC-based prototype and its device
+tests. They are history, not instructions.
 
-<!-- CodexAstraUlt: Keep existing accomplishments and limitations distinct from
-new design documents; this documentation reset does not publish a new app. -->
-The repository already contains ARM/Thumb preparation and generation through
-3dsrecomp, an ARM64 title runtime using selected Zakuro components, Vulkan
-rendering, audio/controls, host-side packaging and original-fixture tests.
-The existing desktop-generated per-title APK is a useful prototype. The
-**Android-hosted import-to-APK builder is not implemented yet**.
+## Credits and licences
 
-The latest published diagnostic is
-[0.0.8-preview.9/code 19](https://github.com/RegiRex/DroiDDS/releases/tag/v0.0.8-preview.9).
-It runs an authored test title; it does not compile arbitrary games on the device.
-See its [verified renderer/build record](docs/builds/0.0.8-renderer-ownership-audit.md).
-Historical private Dark Moon testing reached menus but did not qualify sustained
-playability. Preserve those results without treating them as completion of the
-new product.
+DroiDDS builds on [3dsrecomp](https://github.com/fearkov/3dsrecomp) and
+[Zakuro](https://github.com/fearkov/zakuro) (MIT) and on
+[Cranelift](https://cranelift.dev) (Apache-2.0 with LLVM exception). See
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
-[Persistent project-signing support](docs/ANDROID_RELEASE_SIGNING.md) is
-implemented; production enrollment remains a separately verified release step.
-The project key signs the builder. Generated game APKs require persistent
-owner-controlled signing material; the project private key is never distributed.
-
-Continue the existing project and ascending version history. Use
-[AGENTS.md](AGENTS.md) for working rules and [BUILDING.md](docs/BUILDING.md) for
-host development checks. No old laptop installation, private build folder or
-previous Codex chat is required to begin current design/implementation work.
-
-Public source and CI use authored or appropriately licensed fixtures. Private
-inputs, generated private game APKs and signing material remain under the owner's
-control. See [third-party notices](THIRD_PARTY_NOTICES.md) before code reuse.
+DroiDDS contains no game code. You need your own dump of a game you own.
+Code recompiled from a game comes from that game; do not share it.

@@ -5,7 +5,7 @@ product or a presumed OS/session; Android-hosted compiler work is a separate gat
 **Host-development reference.** These Linux x86-64 tools support existing
 cross-build tests. They are not the compiler shipped in the Android APK builder,
 and their installation is not the default task for a new developer session.
-Follow [DEVELOPMENT_HANDOFF.md](DEVELOPMENT_HANDOFF.md) and use this procedure only
+Follow [../CLAUDE.md](../CLAUDE.md) and use this procedure only
 when the selected host task requires its prerequisites.
 
 <!-- CodexAstraUlt: Resolve the owner's missing Android prerequisites in one

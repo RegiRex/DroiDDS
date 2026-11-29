@@ -7,7 +7,7 @@ the historical private-host requirement; actual device work has a stated purpose
 and owner-authorized scope, independent of a previous session or machine. -->
 These are planned checks, not test results. Public tests use original or explicitly
 licensed fixtures. Follow [PRODUCT_VISION.md](PRODUCT_VISION.md),
-[PROJECT_DIRECTION.md](PROJECT_DIRECTION.md), [ARCHITECTURE.md](ARCHITECTURE.md),
+[PRODUCT_VISION.md](PRODUCT_VISION.md), [ARCHITECTURE.md](ARCHITECTURE.md),
 [APK_BUILD_CONTRACT.md](APK_BUILD_CONTRACT.md) and [ROADMAP.md](ROADMAP.md).
 The product gate is **Android-hosted compilation into a signed standalone game
 APK**, followed by independent installed-game execution. A host-built title,

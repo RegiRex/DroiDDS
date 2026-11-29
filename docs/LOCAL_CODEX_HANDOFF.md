@@ -3,7 +3,7 @@
 <!-- CodexAstraUlt: Remove accumulated private repackaging/test instructions from
 this active entry point; the next developer is in an independent session/device. -->
 The current, machine-independent handoff is
-**[DEVELOPMENT_HANDOFF.md](DEVELOPMENT_HANDOFF.md)**.
+**[../CLAUDE.md](../CLAUDE.md)**.
 
 Develop the Android 3DS-to-APK builder described in
 [PRODUCT_VISION.md](PRODUCT_VISION.md). Existing per-title runtime/build results

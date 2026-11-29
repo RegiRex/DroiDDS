@@ -47,10 +47,39 @@ pub struct Slice {
     pub exited: bool,
 }
 
+/// DroiDDS: The recompiled code a session keeps alive, which only the library's
+/// way in ever has.
+#[cfg(feature = "recompiler")]
+type Code = droidds_recompiler::Loaded;
+#[cfg(not(feature = "recompiler"))]
+type Code = std::convert::Infallible;
+
+/// DroiDDS: What a game opened from the library needs, with no manifest and no
+/// library built on another machine. `code` is the image the recompiler
+/// made for this title on this device; without it the interpreter runs
+/// everything.
+#[cfg(feature = "recompiler")]
+pub struct GameOptions<'a> {
+    pub input: &'a Path,
+    pub code: Option<&'a Path>,
+    pub data_directory: &'a Path,
+    pub hardware: bool,
+    pub vertex_shading: VertexShading,
+}
+
+/// DroiDDS: What a report says a session ran, whichever way it was opened.
+struct Identity {
+    program_id: String,
+    manifest_sha256: String,
+    input_sha256: String,
+    native_sha256: String,
+}
+
 pub struct Session {
     system: System,
-    manifest: Manifest,
-    manifest_sha256: String,
+    // DroiDDS: dropped after the system, whose library points into it
+    _code: Option<Code>,
+    identity: Identity,
     native: bool,
     hardware: bool,
     vertex_shading: VertexShading,
@@ -113,13 +142,75 @@ impl Session {
         } else {
             None
         };
+        let identity = Identity {
+            program_id: manifest.program_id.clone(),
+            manifest_sha256: manifest::sha256(options.manifest_json),
+            input_sha256: manifest.input.sha256.clone(),
+            native_sha256: manifest.native.sha256.clone(),
+        };
+        Self::start(
+            system,
+            None,
+            identity,
+            options.native,
+            options.hardware,
+            options.vertex_shading,
+            device,
+        )
+    }
+
+    /// DroiDDS: Opens a game from the library: the title's own file, the code
+    /// recompiled for it on this device, and where its saves live.
+    #[cfg(feature = "recompiler")]
+    pub fn open_game(options: GameOptions<'_>) -> Result<Self, String> {
+        if !options.hardware && options.vertex_shading != VertexShading::Automatic {
+            return Err("title_vertex_policy_requires_vulkan".into());
+        }
+        let (mut system, code, identity) = admission::load_game(&options)?;
+        let device = if options.hardware {
+            Some(
+                system
+                    .gpu
+                    .enable_hardware_renderer_with_presentation(
+                        1,
+                        None,
+                        None,
+                        options.vertex_shading,
+                        FramebufferPresentation::NativeReadback,
+                    )
+                    .map_err(|_| "title_vulkan_initialization_failed")?,
+            )
+        } else {
+            None
+        };
+        let native = code.is_some();
+        Self::start(
+            system,
+            code,
+            identity,
+            native,
+            options.hardware,
+            options.vertex_shading,
+            device,
+        )
+    }
+
+    fn start(
+        system: System,
+        code: Option<Code>,
+        identity: Identity,
+        native: bool,
+        hardware: bool,
+        vertex_shading: VertexShading,
+        device: Option<String>,
+    ) -> Result<Self, String> {
         let session = Self {
             system,
-            manifest,
-            manifest_sha256: manifest::sha256(options.manifest_json),
-            native: options.native,
-            hardware: options.hardware,
-            vertex_shading: options.vertex_shading,
+            _code: code,
+            identity,
+            native,
+            hardware,
+            vertex_shading,
             device,
             paused: false,
             input_frame: None,
@@ -499,9 +590,9 @@ impl Session {
             });
             hardware
         });
-        let mut report = json!({"schema_version":1,"kind":"droidds_title_session","program_id":self.manifest.program_id,
-            "manifest_sha256":self.manifest_sha256,"input_sha256":self.manifest.input.sha256,
-            "native_sha256":self.manifest.native.sha256,
+        let mut report = json!({"schema_version":1,"kind":"droidds_title_session","program_id":self.identity.program_id,
+            "manifest_sha256":self.identity.manifest_sha256,"input_sha256":self.identity.input_sha256,
+            "native_sha256":self.identity.native_sha256,
             "status":if self.failure.is_some(){"failed"}else if self.system.exited{"exited"}else if self.paused{"paused"}else{"running"},
             "error":self.failure,"native":self.native,"native_scope":"immutable_base_modules_interpreted",
             "renderer":if self.hardware{"vulkan"}else{"software"},"device":self.device,

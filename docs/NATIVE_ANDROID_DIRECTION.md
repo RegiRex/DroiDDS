@@ -4,7 +4,7 @@
 while preserving the earlier per-title validation and graphics findings. -->
 **Current scope:** this file preserves version-specific Peanuts/source research
 and measured graphics findings. Product decisions now live in
-[PRODUCT_VISION.md](PRODUCT_VISION.md), [PROJECT_DIRECTION.md](PROJECT_DIRECTION.md)
+[PRODUCT_VISION.md](PRODUCT_VISION.md), [PRODUCT_VISION.md](PRODUCT_VISION.md)
 and [ARCHITECTURE.md](ARCHITECTURE.md): the Android app compiles imported 3DS games
 into signed standalone game APKs. The earlier universal-launcher interpretation
 and any instruction to defer the builder beyond beta are superseded. A laptop

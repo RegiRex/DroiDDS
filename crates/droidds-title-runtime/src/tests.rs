@@ -870,7 +870,60 @@ fn generic_session_delivers_original_pixels_audio_and_input_on_both_cpu_routes()
     let fixture = Fixture::new(homebrew::fixture::image(), true);
     let mut final_states = Vec::new();
     for native in [false, true] {
-        let mut session = fixture.open(native).unwrap();
+        let session = fixture.open(native).unwrap();
+        final_states.push(original_route(session, native));
+        fixture.preserved();
+    }
+    assert_eq!(final_states, vec![homebrew::fixture::CHECKPOINT; 2]);
+}
+
+/// DroiDDS: The same title through the library's way in: no manifest and no C
+/// compiler, the code recompiled here by droidds-recompiler and kept in a
+/// file. Pixels, sound and input have to come out as they do interpreted.
+#[cfg(feature = "recompiler")]
+#[test]
+fn a_game_recompiled_on_this_machine_plays_like_the_interpreted_one() {
+    let _serial = SERIAL.lock().unwrap();
+    let fixture = Fixture::new(homebrew::fixture::image(), false);
+    let code = fixture.root.join("code.ddsaot");
+    let arch = droidds_recompiler::Arch::host().unwrap();
+    let (image, _) =
+        droidds_recompiler::title::recompile_to(&fixture.input, &code, arch, 2, &|_| {}).unwrap();
+    assert!(image.stats.functions > 0 && image.program_id != 0);
+    let mut final_states = Vec::new();
+    for recompiled in [false, true] {
+        let session = Session::open_game(GameOptions {
+            input: &fixture.input,
+            code: recompiled.then_some(code.as_path()),
+            data_directory: &fixture.data,
+            hardware: false,
+            vertex_shading: VertexShading::Automatic,
+        })
+        .unwrap();
+        final_states.push(original_route(session, recompiled));
+        fixture.preserved();
+    }
+    assert_eq!(final_states, vec![homebrew::fixture::CHECKPOINT; 2]);
+
+    // code made from other bytes is turned down before any of it runs
+    let mut other = image.clone();
+    other.code_hash ^= 1;
+    fs::write(&code, other.to_bytes()).unwrap();
+    let refused = Session::open_game(GameOptions {
+        input: &fixture.input,
+        code: Some(&code),
+        data_directory: &fixture.data,
+        hardware: false,
+        vertex_shading: VertexShading::Automatic,
+    });
+    assert_eq!(refused.err().unwrap(), "title_code_image_is_for_other_code");
+    fixture.preserved();
+}
+
+/// CodexAstraUlt: One route of the original title: idle frames, then input.
+/// DroiDDS: shared between the ways a session can be opened.
+fn original_route(mut session: Session, native: bool) -> u32 {
+    {
         let idle = four_frames(&mut session, InputState::default());
         tone(&idle.pcm, 40);
         assert_eq!(
@@ -943,11 +996,8 @@ fn generic_session_delivers_original_pixels_audio_and_input_on_both_cpu_routes()
         if native {
             assert!(session.report()["native_instructions"].as_u64().unwrap() > 0);
         }
-        final_states.push(session.system.memory.read32(homebrew::fixture::DATA));
-        drop(session);
-        fixture.preserved();
+        session.system.memory.read32(homebrew::fixture::DATA)
     }
-    assert_eq!(final_states, vec![homebrew::fixture::CHECKPOINT; 2]);
 }
 
 // CodexAstraUlt: Explicit opt-in makes actual Vulkan execution mandatory when

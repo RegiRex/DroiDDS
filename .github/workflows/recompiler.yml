@@ -1,0 +1,50 @@
+# Runs the on-device recompiler's tests on both processors. The ARM64 job is
+# the only place its ARM64 output actually executes outside a phone.
+name: Recompiler
+
+on:
+  push:
+    branches: [main, "claude/**"]
+    paths:
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "crates/droidds-recompiler/**"
+      - "crates/droidds-title-runtime/**"
+      - "crates/droidds-runtime-probe/**"
+      - "vendor/**"
+      - ".github/workflows/recompiler.yml"
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: recompiler-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    env:
+      CARGO_NET_GIT_FETCH_WITH_CLI: "true"
+      RUSTUP_TOOLCHAIN: "1.95.0"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Install the pinned toolchain
+        run: rustup toolchain install 1.95.0 --profile minimal --component rustfmt,clippy
+      - name: Format and lint
+        run: |
+          cargo fmt -p droidds-recompiler -- --check
+          cargo clippy --locked -p droidds-recompiler --all-targets --no-deps -- -D warnings
+      - name: Recompiled code against the interpreter
+        run: cargo test --locked -p droidds-recompiler
+      - name: The authored game from a recompiled image
+        run: cargo test --locked -p droidds-title-runtime --features recompiler -- --test-threads=1 recompiled_on_this_machine
+      - name: Speed and size
+        run: cargo test --locked --release -p droidds-recompiler -- --ignored --nocapture throughput

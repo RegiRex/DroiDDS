@@ -49,5 +49,5 @@ handoff are retained in
 They are historical records, not the current work packet or device authorization.
 No new session must recover those old host artifacts merely to develop DroiDDS.
 
-Start a fresh session with [DEVELOPMENT_HANDOFF.md](DEVELOPMENT_HANDOFF.md) and
+Start a fresh session with [../CLAUDE.md](../CLAUDE.md) and
 select the first incomplete [roadmap gate](ROADMAP.md).

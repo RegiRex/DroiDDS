@@ -2,7 +2,7 @@
 
 <!-- CodexAstraUlt: Remove dependence on a saved local conversation and obsolete
 OS-specific resume paths; committed product documents are the handoff. -->
-Use **[DEVELOPMENT_HANDOFF.md](DEVELOPMENT_HANDOFF.md)** to start a separate Codex
+Use **[../CLAUDE.md](../CLAUDE.md)** to start a separate Codex
 session on any development machine. No old conversation or local resume file is
 required. Read current source and the APK-builder roadmap before choosing work.
 
