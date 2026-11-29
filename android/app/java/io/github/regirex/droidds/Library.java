@@ -191,7 +191,7 @@ final class Library {
                 if ("recompiled".equals(status)) {
                     note = String.format(Locale.ROOT, "Recompiled in %.1f s: %d functions, %.1f MB of code.",
                             seconds, result.optLong("functions"), result.optLong("code_bytes") / 1048576.0);
-                    Storage.logRow("recompiles.csv",
+                    Storage.logRow(application, "recompiles.csv",
                             "date,app_version,program_id,game,threads,functions,instructions,interpreted,entries,"
                                     + "code_bytes,discovery_s,compilation_s,total_s",
                             String.join(",", new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.ROOT).format(new Date()),

@@ -27,12 +27,12 @@ import java.io.IOException;
  * added, recompiled for this device, and played. Recompiling shows how far
  * it has got and can be cancelled. */
 public final class LibraryActivity extends Activity implements Library.Listener {
-    private static final int PICK = 201;
+    private static final int PICK = 201, PICK_FOLDER = 202;
     private final Handler main = new Handler(Looper.getMainLooper());
     private Library library;
     private LinearLayout rows;
-    private TextView access, notice;
-    private Button allow, add;
+    private TextView access, notice, data;
+    private Button allow, add, folder;
     private Spinner vertex;
     private CheckBox interpreter;
     private boolean visible;
@@ -65,6 +65,11 @@ public final class LibraryActivity extends Activity implements Library.Listener 
             }
         });
         add = button(root, "Add game", () -> startActivityForResult(new Intent(this, BrowseActivity.class), PICK));
+        // FableOne: Where logs and saves go: a folder the owner picks, so they
+        // can be seen and kept, or the defaults until one is picked.
+        data = new TextView(this); root.addView(data);
+        folder = button(root, "Choose data folder", () -> startActivityForResult(
+                new Intent(this, BrowseActivity.class).putExtra(BrowseActivity.FOLDERS, true), PICK_FOLDER));
 
         // FableOne: How games are run. These are for comparing; the defaults
         // are what a game should normally use.
@@ -113,11 +118,15 @@ public final class LibraryActivity extends Activity implements Library.Listener 
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
-        if (request != PICK || result != RESULT_OK || data == null || library == null) return;
+        if (result != RESULT_OK || data == null || library == null) return;
         String picked = data.getStringExtra(BrowseActivity.PICKED);
         if (picked == null) return;
-        String problem = library.add(new File(picked));
-        notice.setText(problem == null ? "Added. Recompile it to play." : problem);
+        if (request == PICK_FOLDER) {
+            notice.setText(Storage.choose(getApplicationContext(), new File(picked)));
+        } else if (request == PICK) {
+            String problem = library.add(new File(picked));
+            notice.setText(problem == null ? "Added. Recompile it to play." : problem);
+        }
     }
 
     /** FableOne: While a recompile runs, shows how far it has got. */
@@ -143,6 +152,11 @@ public final class LibraryActivity extends Activity implements Library.Listener 
         Library.Job job = library.job();
         boolean working = job != null && !job.finished;
         add.setEnabled(allowed && !working && library.unavailable == null);
+        String chosen = Storage.chosenPath(this);
+        data.setText(chosen.isEmpty()
+                ? "Logs go to the DroiDDS folder in internal storage; saves stay inside the app. Choose a data folder to keep both where you can see them."
+                : "Logs and saves are in " + chosen);
+        folder.setEnabled(allowed && !working && !playing());
         if (job != null && job.finished) notice.setText(job.game.note);
         rows.removeAllViews();
         if (library.games().isEmpty()) {
@@ -173,6 +187,13 @@ public final class LibraryActivity extends Activity implements Library.Listener 
             }
             rows.addView(actions);
         }
+    }
+
+    /** FableOne: Whether a game is running behind the library, in which case
+     * its saves must not be moved from under it. */
+    private boolean playing() {
+        try { return GameController.get(getApplicationContext()).running(); }
+        catch (Exception unavailable) { return false; }
     }
 
     private void play(Library.Game game) {

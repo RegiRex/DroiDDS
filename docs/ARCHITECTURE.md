@@ -62,9 +62,9 @@ lets one app hold many games.
 | --- | --- | --- |
 | ROM | Where the owner keeps it, read by path with all-files access | The owner's |
 | Recompiled image | App-private, no-backup area, one file per game | Disposable; remade on demand |
-| Saves | App storage, one folder per game | Never removed by the app |
+| Saves | `saves/` in the data folder the owner chose, else app storage; one folder per game | Never removed by the app |
 | Library list | App-private, small | Rebuilt by adding games again |
-| Logs | `DroiDDS/` in shared storage: `recompiles.csv`, `sessions.csv`, one `report-<game>.json` per game | Small; the tables grow a row per run |
+| Logs | `logs/` in the chosen data folder, else `DroiDDS/` in shared storage: `recompiles.csv`, `sessions.csv`, one `report-<game>.json` per game | Small; the tables grow a row per run |
 
 ## Known hard parts
 

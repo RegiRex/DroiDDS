@@ -16,12 +16,17 @@ import java.nio.file.StandardOpenOption;
 /** FableOne: Where the app keeps things, and the few careful ways it writes.
  *
  * <ul>
- * <li>Recompiled code: the no-backup folder, one file per game. Disposable.
- * <li>Saves: the files folder, one folder per game. Never deleted by the app.
- * <li>Logs: a DroiDDS folder in shared storage, so they can be read and
- *     copied off the device: one report per game and two small tables.
+ * <li>Recompiled code: the app's no-backup folder, one file per game.
+ *     Disposable, and always private.
+ * <li>Saves: one folder per game, never deleted by the app.
+ * <li>Logs: one report per game and two small tables.
  * </ul>
- * Games themselves stay where the owner keeps them. */
+ * The owner can choose a data folder in shared storage. Saves then live in
+ * its "saves" folder and logs in its "logs" folder, where they can be seen,
+ * copied off the device and kept when the app is removed. Until one is
+ * chosen, saves are in the app's private storage and logs in a DroiDDS
+ * folder at the top of shared storage. Games themselves stay where the owner
+ * keeps them. */
 final class Storage {
     static final int REPORT_LIMIT = 256 * 1024;
 
@@ -45,25 +50,94 @@ final class Storage {
         return new File(folder, programId + ".ddsaot");
     }
 
+    private static final String SETTINGS = "droidds", FOLDER = "data_folder";
+
+    /** FableOne: The path of the data folder the owner chose, or empty. */
+    static String chosenPath(Context context) {
+        return context.getSharedPreferences(SETTINGS, Context.MODE_PRIVATE).getString(FOLDER, "");
+    }
+
+    /** FableOne: The chosen data folder, null when none was chosen. A chosen
+     * folder that cannot be used right now, a card taken out say, is an
+     * error and never quietly replaced by another place. */
+    private static File chosen(Context context) throws IOException {
+        String path = chosenPath(context);
+        if (path.isEmpty()) return null;
+        File folder = new File(path);
+        if (!Environment.isExternalStorageManager() || !folder.isDirectory() || !folder.canWrite()) {
+            throw new IOException("The data folder " + path + " is not available");
+        }
+        return folder;
+    }
+
+    /** FableOne: Where the saves of all games are. */
+    private static File savesRoot(Context context) throws IOException {
+        File folder = chosen(context);
+        return new File(folder != null ? folder : context.getFilesDir().getCanonicalFile(), "saves");
+    }
+
     /** FableOne: The folder a game's saves live in. */
     static File saves(Context context, String programId) throws IOException {
-        return directory(new File(new File(context.getFilesDir().getCanonicalFile(), "saves"), programId));
+        return directory(new File(savesRoot(context), programId));
     }
 
-    /** FableOne: The shared folder for logs, or null when the app may not
-     * write there. */
-    @SuppressWarnings("deprecation")
-    static File logs() {
-        if (!Environment.isExternalStorageManager()) return null;
-        File folder = new File(Environment.getExternalStorageDirectory(), "DroiDDS");
-        return folder.isDirectory() || folder.mkdirs() ? folder : null;
-    }
-
-    /** FableOne: Adds one row to a table in the shared log folder, writing
-     * the header first when the table is new. Logging never fails a game. */
-    static void logRow(String table, String header, String row) {
+    /** FableOne: Makes a folder the data folder, or with null goes back to
+     * the defaults, and takes the saves along: each game's saves move to the
+     * new place unless that game already has saves there. Returns what to
+     * tell the owner. */
+    static String choose(Context context, File folder) {
         try {
-            File folder = logs();
+            File before = savesRoot(context);
+            String path = folder == null ? "" : folder.getCanonicalPath();
+            if (folder != null && (!folder.isDirectory() || !folder.canWrite())) {
+                return "DroiDDS cannot write to that folder.";
+            }
+            context.getSharedPreferences(SETTINGS, Context.MODE_PRIVATE).edit().putString(FOLDER, path).apply();
+            File after = savesRoot(context);
+            int moved = 0, kept = 0;
+            File[] games = before.equals(after) ? null : before.listFiles(File::isDirectory);
+            if (games != null) for (File game : games) {
+                File target = new File(after, game.getName());
+                if (target.exists()) { kept++; continue; }
+                moveTree(game, target); moved++;
+            }
+            return (folder == null ? "Logs and saves are back in their default places." : "Data folder set to " + path + ".")
+                    + (moved > 0 ? " Moved the saves of " + moved + " game(s) there." : "")
+                    + (kept > 0 ? " " + kept + " game(s) already had saves there; their earlier saves were left where they were." : "");
+        } catch (IOException | RuntimeException failure) {
+            return "The data folder could not be changed: " + failure.getMessage();
+        }
+    }
+
+    private static void moveTree(File from, File to) throws IOException {
+        if (from.isDirectory()) {
+            directory(to);
+            File[] children = from.listFiles();
+            if (children != null) for (File child : children) moveTree(child, new File(to, child.getName()));
+        } else {
+            Files.copy(from.toPath(), to.toPath(), StandardCopyOption.REPLACE_EXISTING);
+        }
+        if (!from.delete()) throw new IOException("Could not remove " + from.getPath() + " after copying it");
+    }
+
+    /** FableOne: The folder for logs, or null when the app may not write
+     * one. */
+    @SuppressWarnings("deprecation")
+    static File logs(Context context) {
+        try {
+            if (!Environment.isExternalStorageManager()) return null;
+            File chosen = chosen(context);
+            File folder = chosen != null ? new File(chosen, "logs")
+                    : new File(Environment.getExternalStorageDirectory(), "DroiDDS");
+            return folder.isDirectory() || folder.mkdirs() ? folder : null;
+        } catch (IOException unavailable) { return null; }
+    }
+
+    /** FableOne: Adds one row to a table in the log folder, writing the
+     * header first when the table is new. Logging never fails a game. */
+    static void logRow(Context context, String table, String header, String row) {
+        try {
+            File folder = logs(context);
             if (folder == null) return;
             File file = new File(folder, table);
             String text = (file.length() == 0 ? header + "\n" : "") + row + "\n";

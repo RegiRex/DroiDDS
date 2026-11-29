@@ -409,7 +409,7 @@ final class GameController {
             double seconds = timing.snapshot(SystemClock.elapsedRealtimeNanos()).workerWall / 1e9;
             String version = appIdentity == null ? "" : appIdentity.optString("version_name", "");
             long underruns = audio == null ? 0 : audio.report().optLong("underruns", 0);
-            Storage.logRow("sessions.csv",
+            Storage.logRow(application, "sessions.csv",
                     "date,app_version,program_id,game,cpu_route,vertex_shading,status,frames,cycles,"
                             + "worker_wall_s,emulated_speed_percent,audio_underruns,error",
                     String.join(",", new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.ROOT).format(new Date()),
@@ -418,7 +418,7 @@ final class GameController {
                             outcome, Long.toString(frames), Long.toString(cycles),
                             String.format(Locale.ROOT, "%.3f", seconds), pace, Long.toString(underruns),
                             Storage.cell(error == null ? "" : error)));
-            File folder = Storage.logs();
+            File folder = Storage.logs(application);
             if (folder != null && reportFile.isFile() && programId.matches("[0-9a-f]{16}")) {
                 Files.copy(reportFile.toPath(), new File(folder, "report-" + programId + ".json").toPath(),
                         java.nio.file.StandardCopyOption.REPLACE_EXISTING);
