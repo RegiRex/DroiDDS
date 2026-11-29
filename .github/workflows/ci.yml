@@ -47,8 +47,18 @@ jobs:
         run: cargo test --locked -p droidds-title-runtime -p droidds-title-player -- --test-threads=1
       # The vendored runtime's own tests are slow and do not depend on the
       # processor the way generated code does, so one machine runs them.
+      # The renderer's tests draw through Vulkan, which a CI machine only
+      # has as a software driver.
       - name: Vendored runtime
         if: matrix.runner == 'ubuntu-24.04'
-        run: cargo test --locked -p zakuro-core -p zakuro-fs -p zakuro-gpu
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libvulkan1 mesa-vulkan-drivers spirv-tools glslang-tools glslc
+          drivers=(/usr/share/vulkan/icd.d/lvp_icd*.json)
+          test -f "${drivers[0]}"
+          export VK_DRIVER_FILES="${drivers[0]}"
+          export XDG_RUNTIME_DIR="$RUNNER_TEMP/droidds-vulkan"
+          mkdir -m 700 -p "$XDG_RUNTIME_DIR"
+          cargo test --locked -p zakuro-core -p zakuro-fs -p zakuro-gpu
       - name: Speed and size
         run: cargo test --locked --release -p droidds-recompiler -- --ignored --nocapture throughput
