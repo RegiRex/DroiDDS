@@ -649,45 +649,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "droidds-android-probe"
-version = "0.0.6"
-dependencies = [
- "droidds-foundation",
- "droidds-runtime-probe",
- "libc",
- "recomp-abi",
- "serde_json",
-]
-
-[[package]]
-name = "droidds-foundation"
-version = "0.0.1"
-dependencies = [
- "libc",
- "recomp-abi",
- "recomp3ds",
- "serde_json",
- "zakuro-cpu",
-]
-
-[[package]]
-name = "droidds-native-title-tools"
-version = "0.0.1"
-dependencies = [
- "droidds-runtime-probe",
- "droidds-title-builder",
- "libc",
- "memmap2",
- "recomp-abi",
- "serde",
- "serde_json",
- "zakuro-common",
- "zakuro-core",
- "zakuro-cpu",
- "zakuro-fs",
-]
-
-[[package]]
 name = "droidds-recompiler"
 version = "0.1.0"
 dependencies = [
@@ -704,35 +665,17 @@ dependencies = [
 name = "droidds-runtime-probe"
 version = "0.0.6"
 dependencies = [
- "libc",
- "recomp-abi",
- "recomp3ds",
- "serde_json",
- "zakuro-common",
- "zakuro-core",
- "zakuro-cpu",
- "zakuro-fs",
  "zakuro-gpu",
-]
-
-[[package]]
-name = "droidds-title-builder"
-version = "0.0.1"
-dependencies = [
- "recomp3ds",
- "serde_json",
- "zakuro-fs",
 ]
 
 [[package]]
 name = "droidds-title-player"
 version = "0.0.7"
 dependencies = [
+ "droidds-recompiler",
  "droidds-runtime-probe",
  "droidds-title-runtime",
  "serde_json",
- "sha2",
- "zakuro-fs",
 ]
 
 [[package]]
@@ -741,25 +684,11 @@ version = "0.0.7"
 dependencies = [
  "droidds-recompiler",
  "droidds-runtime-probe",
- "droidds-title-builder",
- "recomp-abi",
- "serde",
  "serde_json",
  "sha2",
  "zakuro-common",
  "zakuro-core",
  "zakuro-cpu",
- "zakuro-fs",
-]
-
-[[package]]
-name = "droidds-title-tools"
-version = "0.0.1"
-dependencies = [
- "droidds-runtime-probe",
- "serde_json",
- "zakuro-common",
- "zakuro-core",
  "zakuro-fs",
 ]
 

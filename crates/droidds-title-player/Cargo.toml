@@ -12,11 +12,11 @@ crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 droidds-title-runtime = { path = "../droidds-title-runtime" }
+# FableOne: inspecting and recompiling a game are this crate's calls too.
+droidds-recompiler = { path = "../droidds-recompiler" }
 serde_json.workspace = true
 
 # CodexAstraUlt: Authored containers exercise the exported ownership boundary;
 # these already-pinned tools never enter the Android production dependency path.
 [dev-dependencies]
 droidds-runtime-probe = { path = "../droidds-runtime-probe" }
-zakuro-fs.workspace = true
-sha2.workspace = true

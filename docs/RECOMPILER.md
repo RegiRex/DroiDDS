@@ -45,17 +45,28 @@ unusual instructions go to the interpreter.
 interpreter from the same starting state and compares registers, flags,
 floating point registers, memory and the instruction count.
 
-- 1,500 random ARM programs and 1,500 random Thumb programs, each run twelve
-  ways: time slices of 1, 2, 3, 7, 16 and unlimited instructions, with memory
-  reached directly and through the host. Short slices force the host to mix
-  interpreter and recompiled code at every block boundary.
+- 1,500 random ARM programs and 1,500 random Thumb programs of straight-line
+  code, each run twelve ways: time slices of 1, 2, 3, 7, 16 and unlimited
+  instructions, with memory reached directly and through the host. Short
+  slices force the host to mix interpreter and recompiled code at every block
+  boundary.
+- 1,200 random ARM and 1,200 random Thumb programs with control flow: forward
+  skips, counted loops, nested calls, every kind of return, calls through a
+  register, switching between ARM and Thumb, and the program counter read as
+  an operand, with random instructions between them. Run the same twelve ways.
 - Hand-written tests for loops, nested calls, ARM/Thumb switching and
   interpreter fallback.
 - A check that ARM64 output links its calls correctly.
 
-`cargo test -p droidds-title-runtime --features recompiler` then runs the
-authored test game through the whole path: ROM, recompile, image file,
-runtime, and compares the picture, sound and input with the interpreted run.
+When something breaks, a failing test prints the seed, the program, and both
+final states, which is enough to find the instruction at fault. To cover a
+new case, add it to the generators in `src/tests.rs`.
+
+`cargo test -p droidds-title-runtime -p droidds-title-player` then runs the
+authored test games through the whole path: ROM, recompile, image file,
+runtime, and compares the picture, sound, input and saves with the
+interpreted run. Every runtime test that runs native code gets it from the
+recompiler.
 
 The tests were checked by breaking the recompiler on purpose in five places;
 each break was caught.

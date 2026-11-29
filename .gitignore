@@ -16,6 +16,8 @@
 *.ncch
 *.romfs
 *.apk
+# FableOne: recompiled game code is made from a game and stays on the device.
+*.ddsaot
 *.aab
 *.so
 *.o

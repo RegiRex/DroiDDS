@@ -4,27 +4,15 @@
 resolver = "2"
 # CodexAstraUlt: One workspace/lockfile also governs runtime regression dev
 # dependencies; imported package identities stay explicit in their manifests.
-members = ["crates/droidds-foundation", "crates/droidds-android-probe",
-           # CodexAstraUlt: Local owned-title inspection is a host-only tool;
-           # Android keeps its separately selected package and unchanged version.
-           "crates/droidds-title-tools",
-           # CodexAstraUlt: Native-source preparation is a separate host tool;
-           # no compiler dependency is added to the Android or diagnostic worker.
-           "crates/droidds-title-builder",
-           # CodexAstraUlt: Sealed, identity-bound native host diagnostics are
-           # distinct from the established interpreter reconnaissance worker.
-           "crates/droidds-native-title-tools",
+members = [# FableOne: the on-device recompiler, which makes machine code with no C compiler.
+           "crates/droidds-recompiler",
            # CodexAstraUlt: The per-title Android player uses a generic runtime
            # and a separate FFI library; probe fixtures remain a separate app.
            "crates/droidds-title-runtime", "crates/droidds-title-player",
-           "crates/droidds-runtime-probe",
-           # FableOne: the on-device recompiler, which makes machine code with no C compiler.
-           "crates/droidds-recompiler",
-           "vendor/zakuro/crates/zakuro-core",
+           "crates/droidds-runtime-probe", "vendor/zakuro/crates/zakuro-core",
            "vendor/zakuro/crates/zakuro-fs", "vendor/zakuro/crates/zakuro-gpu"]
-# CodexAstraUlt: Preserve the default host command while Android explicitly
-# selects its runtime-only package and disables the producer/compiler feature.
-default-members = ["crates/droidds-foundation"]
+# FableOne: with the PC pipeline gone, a bare cargo command means the recompiler.
+default-members = ["crates/droidds-recompiler"]
 # CodexAstraUlt: The patched host compiler retains its own upstream package;
 # its dependency resolution still participates in this root lockfile.
 exclude = ["vendor/3dsrecomp"]
@@ -36,8 +24,6 @@ rust-version = "1.95"
 publish = false
 
 [workspace.dependencies]
-# CodexAstraUlt: Local conditional-control-flow correction; ABI stays pinned below.
-recomp3ds = { path = "vendor/3dsrecomp", default-features = false, features = ["host"] }
 recomp-abi = { git = "https://github.com/fearkov/3dsrecomp", rev = "c3f21f94ba50d688025febc8974ff348d471b587", default-features = false, features = ["load"] }
 zakuro-cpu = { git = "https://github.com/fearkov/zakuro", rev = "412900a5a020301da15c1cc382585e05a489a535" }
 # CodexAstraUlt: Actual loader/HLE/PICA integration uses reviewed local patches.
@@ -51,8 +37,6 @@ bitflags = { version = "2", features = ["serde"] }
 serde = { version = "1", features = ["derive"] }
 rayon = "1"
 memmap2 = "0.9"
-bytemuck = { version = "1", features = ["derive"] }
-parking_lot = "0.12"
 serde_json = "1.0"
 libc = "0.2"
 # CodexAstraUlt: Standard SHA-256 binds imported data and installed native code

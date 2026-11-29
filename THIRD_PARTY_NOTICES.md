@@ -1,29 +1,19 @@
-# Third-party source and notice record
+# Third-party code and licences
 
-<!-- CodexAstraUlt: Replace the earlier source-only notice record with an
-artifact notice collector now that the owner authorizes an Android prerelease.
-Preserve attribution without inventing missing upstream copyright notices. -->
+DroiDDS is built from other people's code. This file says what, under which
+terms, and what has to travel with the app when it is distributed.
 
-DroidDS pins its upstream Git components to full commits. The 0.0.5 Android
-runtime probe adds maintained copies of Zakuro core, filesystem and GPU code to
-the previously selected CPU/common and ABI components. It also maintains the host
-3dsrecomp compiler to fix a measured backward-loop discovery error. These copies
-live under `vendor/zakuro` and `vendor/3dsrecomp`; each `UPSTREAM.json` records the
-original file hashes, and adjacent
-`CodexAstraUlt` comments identify integration changes. The desktop frontend is not
-included. The original Java/JNI/Rust shell and graphics fixtures remain DroidDS
-code. Vulkan declarations and offline shader tools come from the pinned Android
-NDK. The owner authorizes downloadable diagnostic prereleases.
+- **3dsrecomp** (function discovery, `vendor/3dsrecomp`, and `recomp-abi`) and
+  **Zakuro** (the 3DS runtime, `vendor/zakuro`, plus `zakuro-cpu` and
+  `zakuro-common` from Git) are MIT. Both are pinned to exact commits. Each
+  vendored copy has an `UPSTREAM.json` with the original file hashes; local
+  changes are marked with `CodexAstraUlt` or `FableOne` comments.
+- **Cranelift** (the recompiler's code generator) is Apache-2.0 with the LLVM
+  exception.
+- Everything else comes from crates.io through `Cargo.lock`.
 
-`tools/collect_android_notices.py` assembles `THIRD_PARTY_NOTICES.txt` from the
-actual locked package sources and pinned toolchain, for inclusion in the APK and
-beside its download. It preserves complete supplied license files and their byte
-hashes, the explicit 3dsrecomp MIT declarations and standard terms, Rust's runtime
-copyright record, and NDK support notices. This Markdown file documents that
-process; the generated text is the distribution notice bundle.
-
-See [the integration decisions](docs/UPSTREAM_INTEGRATION.md) and `Cargo.lock` for
-the selected source and resolved dependency graph.
+No GPL code is included. Azahar, Citra, Peanuts Native and similar projects
+are read for ideas only.
 
 ## 3dsrecomp and recomp-abi
 
@@ -109,60 +99,6 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-## Resolved registry inventory
-
-<!-- CodexAstraUlt: Inventory the actual resolved registry package declarations and supplied files; retain compound licenses rather than flattening every dependency to MIT. -->
-
-The selected 0.0.5 workspace metadata resolves **155 registry package versions**.
-The complete reviewed inventory is
-[`tools/android_registry_notices.json`](tools/android_registry_notices.json),
-including each package's exact version, declared license, archive checksum,
-supplied notice paths and hashes, and additional inline-attribution source hashes.
-Multiple versions of a package are separate records. `Cargo.lock` also contains
-optional dependencies that are disabled; enabling one changes the metadata graph
-and requires a notice review before packaging.
-
-<!-- CodexAstraUlt: The larger runtime introduces compound and file-specific
-notices; preserve their supplied terms rather than treating metadata as a license. -->
-The collection includes MIT/Apache alternatives, BSD, ISC, Zlib, Unicode terms,
-Unlicense alternatives and Mozilla Public License 2.0 components. It preserves
-all supplied license/notice files in the reviewed sources, including
-`cfg_aliases/NOTICES.md`, the Unicode data license in `regex-syntax`, and
-`unicode-ident`'s explicit `(MIT OR Apache-2.0) AND Unicode-3.0` conjunction.
-Inline copyright/permission comments are retained verbatim where supplied,
-including libm's Sun, BSD and Arm attributions. Conservative inclusion of source
-and test notices does not mean every associated source file is part of the APK.
-
-Three registry archives need explicit handling:
-
-- `block` 0.1.6 and `malloc_buf` 0.0.6 declare MIT but omit standalone license
-  and copyright notices. Their original manifests and standard MIT terms are
-  included, clearly labeled as declaration-based terms with no invented holder.
-  They enter through Apple-only dependencies and do not link into Android.
-- `spirv` 0.4.0+sdk-1.4.341.0 declares Apache-2.0 but omits its license file. Its
-  `.cargo_vcs_info.json` identifies upstream commit
-  `8afc3d0ac8e158128cd1410bb2e4b4c26ab11bb4`; the original root LICENSE from that
-  exact revision is stored in `tools/notices/rspirv-8afc3d0-LICENSE`, with source URL
-  and byte hash in the inventory.
-
-`cityhasher` explicitly describes a direct Rust port of Google CityHash v1.1.
-The Rust archive's notices are retained, and Google's original MIT attribution
-is additionally included from the exact recorded source URL in the inventory.
-That supplementary notice does not claim the referenced Google commit generated
-the Rust crate. No copyright line is inferred from author metadata.
-
-<!-- CodexAstraUlt: Identify the actual MPL-covered sources and a usable source
-retrieval path for binary recipients, without relicensing unrelated DroidDS files. -->
-Symphonia's AAC/core/common/metadata 0.6.1 crates are used without modifications
-under **MPL-2.0**. Their complete original LICENSE files and inline attribution
-are included. The generated notices tell recipients that the complete unmodified
-Source Code Form is available at each exact, free crates.io archive URL, with the
-Cargo checksum. For example:
-<https://static.crates.io/crates/symphonia-core/symphonia-core-0.6.1.crate>.
-These source archives contain the covered files and their notices. Any future
-modification to those covered files must also preserve source availability; this
-record does not apply MPL to unrelated original DroidDS code.
-
 ## On-device recompiler dependencies
 
 `crates/droidds-recompiler` uses the Cranelift code generator, version 0.135.10
@@ -174,62 +110,31 @@ record does not apply MPL to unrelated original DroidDS code.
 `indexmap`, `libc`, `log`, `rustc-hash`, `smallvec`), MIT (`libm`) and Zlib
 (`foldhash`).
 
-These are behind the `recompiler` feature of `droidds-title-runtime` and are
-**not part of any published APK yet**. The existing per-title packaging
-refuses a graph containing them. Before the first app build that includes the
-recompiler ships, each of these packages needs its entry, with licence files
-and hashes, in `tools/android_registry_notices.json` or its replacement.
+## The rest of the dependency graph
 
-## Android distribution bundle
+The runtime pulls in roughly 160 crates.io packages. They are MIT/Apache
+alternatives, BSD, ISC, Zlib, Unicode terms, Unlicense alternatives and
+Mozilla Public License 2.0. The earlier pipeline reviewed each one; what that
+review found that a plain licence scan would miss:
 
-<!-- CodexAstraUlt: Include supplied runtime/toolchain notices in addition to
-Cargo declarations, and distinguish conservative attribution from actual linkage. -->
+- `block` 0.1.6 and `malloc_buf` 0.0.6 declare MIT but ship no licence file.
+  They come in through Apple-only dependencies and are not linked on Android.
+- `spirv` 0.4.0+sdk-1.4.341.0 declares Apache-2.0 but ships no licence file.
+  The licence from its upstream commit `8afc3d0` is kept in
+  `licenses/rspirv-8afc3d0-LICENSE`.
+- `cityhasher` is a port of Google CityHash; Google's original notice is kept
+  in `licenses/cityhash-f5dc541-COPYING`.
+- The Symphonia crates (`symphonia-core`, `-common`, `-metadata`, AAC) are
+  **MPL-2.0**, used unmodified. Recipients have to be told where the source
+  is: the crate archives on crates.io. If those files are ever modified, the
+  modified source has to be made available too.
+- `unicode-ident` is `(MIT OR Apache-2.0) AND Unicode-3.0`; `regex-syntax`
+  carries the Unicode data licence.
 
-A registry checksum is an integrity identifier, not a license. The supplied
-license/notice files listed above are collected verbatim. The collector deliberately
-includes all **162 third-party records** in the selected cross-platform workspace
-metadata: 155 registry versions, three Git packages, three maintained Zakuro
-crates and the maintained host compiler. Host-only, other-target and procedural-macro records are included. This keeps all supplied
-notices without asserting that every package's code links into the APK.
+## What has to ship with the app
 
-The collector additionally preserves:
-
-- Rust 1.95.0's `share/doc/rust/COPYRIGHT-library.html` in its original HTML form,
-  including standard-library dependencies, copyright attribution and license
-  exceptions. Rust provides this separate runtime-specific record; the much larger
-  compiler inventory is not an APK input.
-- Android NDK `27.3.13750724`'s root `NOTICE`, `NOTICE.toolchain` and
-  `toolchains/llvm/prebuilt/linux-x86_64/NOTICE`. These supplied broad records
-  cover CRT/compiler support and preserve LLVM exceptions and other applicable
-  notices. Including the records does not bundle the NDK's compiler or tools.
-
-Android's framework and shared system libraries are supplied by the device. The
-APK's ELF audit permits only the packaged probe/fixture libraries and Android
-`libc`, `libm`, `libdl`, `liblog` and `libvulkan`; it does not package a C++ standard library.
-The probe does not copy Java library implementations or bundle the JDK/Android
-SDK. Its Java shell is original DroidDS code.
-
-<!-- CodexAstraUlt: Separate host-only validation tools from the Android payload;
-original shaders are compiled offline and require no bundled compiler or driver. -->
-Mesa/lavapipe and the Khronos validation layer are host test tools, not APK inputs.
-The Android device supplies its Vulkan loader/driver. The original offscreen probe and its GLSL fixtures remain DroidDS code. Version
-0.0.5 also integrates Zakuro's renderer implementation and shaders, covered by
-the preserved Zakuro MIT notice. Cranelift GPU JIT and the desktop frontend are
-not enabled in the Android runtime probe. The Android build does not enable or require validation layers.
-The notice collector also preserves the actual copyright/SPDX comment blocks
-from the three included Vulkan core/platform headers and seven transitive video
-declaration headers, with full-header hashes. Those declarations add no video
-feature; their bodies are not copied into the notice bundle. Full Apache-2.0 terms
-are already retained from the supplied registry license files.
-
-The collector fails before packaging if a required supplied file is missing or
-empty or modified, the reviewed package identities/license expressions or archive
-checksums change, upstream Git pins or vendor origins differ, or Rust/NDK versions
-differ. Regression tests cover these gates, simultaneous package versions, MPL
-source identification, exact inline-attribution retention, and the Unicode
-license conjunction.
-
-This record does not relicense upstream source or select a license for original
-DroidDS code. No Nintendo game content or private title-derived code is included.
-Any further component or Uberhar/Azahar/MMJ/AnyPS5 reuse needs its own actual-source
-license review and notice update.
+No app build is published yet. Before the first one is, its build has to
+produce a notice file from the locked dependency graph (every package's
+licence text, plus the special cases above and the MIT terms for 3dsrecomp
+and Zakuro in this file) and put it in the APK and beside the download. The earlier
+pipeline did this with its own script; the app's build needs its own.

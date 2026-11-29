@@ -1,0 +1,8 @@
+# SHA-256 of the certificate that signs every published DroiDDS APK, in lowercase hex
+# as "apksigner verify --print-certs" prints it (certificate SHA-256 digest).
+# The key is the owner's PKCS12 keystore, held in the repository secrets
+# DROIDDS_KEYSTORE_B64 (the file in base64) and DROIDDS_KEYSTORE_PASS, with the key
+# under the alias "droidds". The app's build must refuse to publish an APK that
+# carries any other certificate: a different key makes every installed copy refuse
+# the update. Change the line below only when the key itself is deliberately replaced.
+9e26aabd5fa713845c89c0c799f9240f6394756792b2d5d44744df4e8e3a6c82

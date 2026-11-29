@@ -11,22 +11,16 @@ publish.workspace = true
 # ordinary CPU/unit builds do not silently substitute a software GPU claim.
 [features]
 vulkan-tests = []
-# FableOne: games opened from the library, running code recompiled on the
-# device. Off for the older per-title player, whose packaging admits no code
-# generator.
-recompiler = ["dep:droidds-recompiler"]
 
 [dependencies]
 zakuro-core.workspace = true
 zakuro-fs.workspace = true
 zakuro-common.workspace = true
 zakuro-cpu.workspace = true
-recomp-abi.workspace = true
-droidds-recompiler = { path = "../droidds-recompiler", optional = true }
-serde.workspace = true
+# FableOne: the code a game runs is recompiled on the device by this crate.
+droidds-recompiler = { path = "../droidds-recompiler" }
 serde_json.workspace = true
-sha2.workspace = true
 
 [dev-dependencies]
-droidds-runtime-probe = { path = "../droidds-runtime-probe", features = ["producer"] }
-droidds-title-builder = { path = "../droidds-title-builder" }
+droidds-runtime-probe = { path = "../droidds-runtime-probe" }
+sha2.workspace = true

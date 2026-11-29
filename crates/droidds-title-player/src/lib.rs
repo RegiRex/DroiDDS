@@ -2,7 +2,7 @@
 //! Tokens are generations, not pointers; all transient buffers stay caller-owned.
 
 use droidds_title_runtime::{
-    InputState, OpenOptions, PadState, Session, VertexShading, AUDIO_SAMPLE_RATE, MAX_PCM_FRAMES,
+    GameOptions, InputState, PadState, Session, VertexShading, AUDIO_SAMPLE_RATE, MAX_PCM_FRAMES,
 };
 use serde_json::{json, Value};
 use std::{
@@ -13,7 +13,7 @@ use std::{
     path::Path,
     ptr,
     sync::{
-        atomic::{AtomicU64, Ordering},
+        atomic::{AtomicU32, AtomicU64, Ordering},
         Mutex, MutexGuard,
     },
 };
@@ -21,7 +21,6 @@ use std::{
 pub const TOP_BYTES: usize = 400 * 240 * 4;
 pub const BOTTOM_BYTES: usize = 320 * 240 * 4;
 pub const PCM_SAMPLES: usize = MAX_PCM_FRAMES * 2;
-const MANIFEST_LIMIT: usize = 1024 * 1024;
 const REPORT_LIMIT: usize = 256 * 1024;
 static NEXT_TOKEN: AtomicU64 = AtomicU64::new(1);
 
@@ -89,52 +88,130 @@ unsafe fn path<'a>(value: *const c_char) -> Result<&'a Path, String> {
     Ok(path)
 }
 
-/// CodexAstraUlt: Open a persistent title with a newly owned token.
+/// FableOne: Says what a game file is before anything is done with it:
+/// its program ID and how much code there is to recompile, or why it cannot
+/// be used. Free the returned JSON with droidds_title_free.
 ///
 /// # Safety
-/// Manifest is null or readable for manifest_bytes; paths are null or live
-/// NUL-terminated UTF-8 strings. opened_token is null or a writable aligned u64,
-/// disjoint from inputs. All later operations use this same native thread.
-/// Caller closes a nonzero token if transfer fails, and frees JSON exactly once.
+///
+/// `input` must be null or a NUL-terminated string.
 #[no_mangle]
-pub unsafe extern "C" fn droidds_title_open(
-    manifest: *const u8,
-    manifest_bytes: usize,
+pub unsafe extern "C" fn droidds_game_inspect(input: *const c_char) -> *mut c_char {
+    owned_json(|| {
+        let input = match unsafe { path(input) } {
+            Ok(input) => input,
+            Err(error) => return failure(error),
+        };
+        match droidds_recompiler::title::inspect(input) {
+            Ok(info) => json!({"schema_version":1,"kind":"droidds-game","status":"readable",
+                "program_id":format!("{:016x}", info.program_id),"code_bytes":info.code_bytes,
+                "file_bytes":std::fs::metadata(input).map(|m| m.len()).unwrap_or(0)}),
+            Err(error) => failure(error),
+        }
+    })
+}
+
+/// FableOne: How a recompile is going, shared with whoever started it. The
+/// worker writes done and total; the other side reads them, and sets cancel
+/// to anything but zero to stop the work.
+#[repr(C)]
+#[derive(Default)]
+pub struct RecompileProgress {
+    pub done: AtomicU32,
+    pub total: AtomicU32,
+    pub cancel: AtomicU32,
+}
+
+/// FableOne: Recompiles a game's code for this device into `output`, which
+/// appears only once it is complete. This is the long step; call it from a
+/// worker thread. Free the returned JSON with droidds_title_free.
+///
+/// # Safety
+///
+/// The paths must be null or NUL-terminated strings, and `progress` null or
+/// valid until the call returns.
+#[no_mangle]
+pub unsafe extern "C" fn droidds_game_recompile(
     input: *const c_char,
-    native_directory: *const c_char,
+    output: *const c_char,
+    threads: u32,
+    progress: *const RecompileProgress,
+) -> *mut c_char {
+    owned_json(|| {
+        let (input, output) = match unsafe { (path(input), path(output)) } {
+            (Ok(input), Ok(output)) => (input, output),
+            (Err(error), _) | (_, Err(error)) => return failure(error),
+        };
+        let Some(arch) = droidds_recompiler::Arch::host() else {
+            return failure("this processor is not one code can be made for");
+        };
+        // SAFETY: the caller keeps progress alive for the call
+        let shared = unsafe { progress.as_ref() };
+        let report = |progress: droidds_recompiler::Progress| match shared {
+            Some(shared) => {
+                shared.total.store(progress.total as u32, Ordering::Relaxed);
+                shared.done.store(progress.done as u32, Ordering::Relaxed);
+                shared.cancel.load(Ordering::Relaxed) == 0
+            }
+            None => true,
+        };
+        let threads = threads.clamp(1, 64) as usize;
+        match droidds_recompiler::title::recompile_to(input, output, arch, threads, &report) {
+            Ok((image, timing)) => {
+                json!({"schema_version":1,"kind":"droidds-game-code","status":"recompiled",
+                "program_id":format!("{:016x}", image.program_id),"functions":image.stats.functions,
+                "instructions":image.stats.instructions,"interpreted":image.stats.interpreted,
+                "entries":image.entries.len(),"code_bytes":image.code.len(),
+                "discovery_seconds":timing.discovery.as_secs_f64(),
+                "compilation_seconds":timing.compilation.as_secs_f64()})
+            }
+            Err(error) if error == droidds_recompiler::CANCELLED => {
+                json!({"schema_version":1,"kind":"droidds-game-code","status":"cancelled"})
+            }
+            Err(error) => failure(error),
+        }
+    })
+}
+
+/// FableOne: Opens a game from the library on this thread: its file, the
+/// image droidds_game_recompile made for it (null runs everything in the
+/// interpreter) and the folder its saves live in. `hardware` is one of the
+/// DDS_TITLE_RENDERER values. The token is zero unless the open succeeded.
+/// This replaces the open that took a manifest and a library built on a PC.
+///
+/// # Safety
+///
+/// The paths must be null or NUL-terminated strings and `opened_token` null
+/// or writable.
+#[no_mangle]
+pub unsafe extern "C" fn droidds_game_open(
+    input: *const c_char,
+    code: *const c_char,
     data_directory: *const c_char,
-    native_mode: u32,
     hardware: u32,
     opened_token: *mut u64,
 ) -> *mut c_char {
     if opened_token.is_null() {
         return owned_json(|| failure("open requires a token ownership output"));
     }
-    // SAFETY: The caller supplies the writable u64 promised above.
     unsafe { opened_token.write(0) };
     owned_json(|| {
-        if manifest.is_null()
-            || manifest_bytes == 0
-            || manifest_bytes > MANIFEST_LIMIT
-            || native_mode > 1
-            || hardware > 3
-        {
-            return failure("invalid title manifest length or route options");
+        if hardware > 3 {
+            return failure("invalid renderer selection");
         }
-        // CodexAstraUlt: Preserve the existing ABI and old software/automatic
-        // values; explicit CPU/GPU policies are new validated discriminants.
         let vertex_shading = match hardware {
             2 => VertexShading::Cpu,
             3 => VertexShading::Gpu,
             _ => VertexShading::Automatic,
         };
-        // SAFETY: Input lengths and nulls were checked; remaining pointer
-        // validity belongs to the C caller's explicit borrow contract.
-        let options = unsafe { (path(input), path(native_directory), path(data_directory)) };
-        let (input, native_directory, data_directory) = match options {
-            (Ok(input), Ok(native_directory), Ok(data_directory)) => {
-                (input, native_directory, data_directory)
-            }
+        let code = if code.is_null() {
+            Ok(None)
+        } else {
+            unsafe { path(code) }.map(Some)
+        };
+        let options = unsafe { (path(input), code, path(data_directory)) };
+        let (input, code, data_directory) = match options {
+            (Ok(input), Ok(code), Ok(data_directory)) => (input, code, data_directory),
             (Err(error), _, _) | (_, Err(error), _) | (_, _, Err(error)) => return failure(error),
         };
         SESSION.with(|cell| {
@@ -144,9 +221,14 @@ pub unsafe extern "C" fn droidds_title_open(
             if slot.is_some() {
                 return failure("title session already exists on this worker");
             }
+            // CodexAstraUlt: One core owner exists process-wide; another worker
+            // cannot open until the owner closes its token.
             let Ok(guard) = RUN_LOCK.try_lock() else {
                 return failure("another title session is active or its lock is poisoned");
             };
+            // FableOne: newer toolchains rename this method; the pinned one
+            // only has this name
+            #[allow(deprecated)]
             let token =
                 match NEXT_TOKEN.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |value| {
                     value.checked_add(1).filter(|next| *next <= i64::MAX as u64)
@@ -154,15 +236,10 @@ pub unsafe extern "C" fn droidds_title_open(
                     Ok(token) => token,
                     Err(_) => return failure("title session token space exhausted"),
                 };
-            // SAFETY: The manifest remains borrowed for open only; the runtime
-            // owns its parsed identity and does not retain caller storage.
-            let manifest_json = unsafe { std::slice::from_raw_parts(manifest, manifest_bytes) };
-            let session = match Session::open(OpenOptions {
-                manifest_json,
+            let session = match Session::open_game(GameOptions {
                 input,
-                native_directory,
+                code,
                 data_directory,
-                native: native_mode == 1,
                 hardware: hardware != 0,
                 vertex_shading,
             }) {
@@ -176,10 +253,10 @@ pub unsafe extern "C" fn droidds_title_open(
                 error: None,
                 _guard: guard,
             });
-            // SAFETY: Publish ownership only after this exact session exists.
             unsafe { opened_token.write(token) };
             json!({"schema_version":1,"kind":"droidds-title-session-open","status":"opened",
-                "token":token,"sample_rate":AUDIO_SAMPLE_RATE,"version":env!("CARGO_PKG_VERSION")})
+                "token":token,"native":code.is_some(),"sample_rate":AUDIO_SAMPLE_RATE,
+                "version":env!("CARGO_PKG_VERSION")})
         })
     })
 }

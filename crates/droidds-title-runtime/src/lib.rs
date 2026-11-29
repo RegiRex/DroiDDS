@@ -2,9 +2,7 @@
 //! and durable saves separate. Cooperative slices yield without inventing frames.
 
 mod admission;
-mod manifest;
 
-use manifest::Manifest;
 use serde_json::{json, Value};
 use std::{
     marker::PhantomData,
@@ -25,17 +23,6 @@ const SLICE_STEPS: u64 = 50_000;
 const SLICE_WALL: Duration = Duration::from_millis(8);
 const DISPATCH_CYCLES: u64 = 65_536;
 
-pub struct OpenOptions<'a> {
-    pub manifest_json: &'a [u8],
-    pub input: &'a Path,
-    pub native_directory: &'a Path,
-    pub data_directory: &'a Path,
-    pub native: bool,
-    pub hardware: bool,
-    // CodexAstraUlt: This renderer policy is independent of guest CPU execution.
-    pub vertex_shading: VertexShading,
-}
-
 // CodexAstraUlt: A missing screen buffer means no new guest frame completed.
 // PCM is drained independently on every slice so slow startup cannot accumulate it.
 pub struct Slice {
@@ -47,18 +34,13 @@ pub struct Slice {
     pub exited: bool,
 }
 
-/// FableOne: The recompiled code a session keeps alive, which only the library's
-/// way in ever has.
-#[cfg(feature = "recompiler")]
+/// FableOne: The recompiled code a session keeps alive.
 type Code = droidds_recompiler::Loaded;
-#[cfg(not(feature = "recompiler"))]
-type Code = std::convert::Infallible;
 
-/// FableOne: What a game opened from the library needs, with no manifest and no
-/// library built on another machine. `code` is the image the recompiler
-/// made for this title on this device; without it the interpreter runs
-/// everything.
-#[cfg(feature = "recompiler")]
+/// FableOne: What a game opened from the library needs. `code` is the image
+/// the recompiler made for this title on this device; without it the
+/// interpreter runs everything. The renderer policy is independent of how
+/// guest code is run.
 pub struct GameOptions<'a> {
     pub input: &'a Path,
     pub code: Option<&'a Path>,
@@ -70,9 +52,8 @@ pub struct GameOptions<'a> {
 /// FableOne: What a report says a session ran, whichever way it was opened.
 struct Identity {
     program_id: String,
-    manifest_sha256: String,
-    input_sha256: String,
-    native_sha256: String,
+    /// The hash the recompiled image carries of the code it was made from.
+    code_hash: Option<String>,
 }
 
 pub struct Session {
@@ -115,53 +96,8 @@ pub struct Session {
 }
 
 impl Session {
-    pub fn open(options: OpenOptions<'_>) -> Result<Self, String> {
-        let manifest = Manifest::parse(options.manifest_json)?;
-        // CodexAstraUlt: An explicit Vulkan vertex experiment must not silently
-        // become a software-renderer run with a misleading requested-policy label.
-        if !options.hardware && options.vertex_shading != VertexShading::Automatic {
-            return Err("title_vertex_policy_requires_vulkan".into());
-        }
-        let mut system = admission::load(&manifest, &options)?;
-        let device = if options.hardware {
-            Some(
-                system
-                    .gpu
-                    // CodexAstraUlt: This player reads fixed guest-sized planes
-                    // through read_screen; remove unused upright captures while
-                    // retaining native readback, rendering and guest visibility.
-                    .enable_hardware_renderer_with_presentation(
-                        1,
-                        None,
-                        None,
-                        options.vertex_shading,
-                        FramebufferPresentation::NativeReadback,
-                    )
-                    .map_err(|_| "title_vulkan_initialization_failed")?,
-            )
-        } else {
-            None
-        };
-        let identity = Identity {
-            program_id: manifest.program_id.clone(),
-            manifest_sha256: manifest::sha256(options.manifest_json),
-            input_sha256: manifest.input.sha256.clone(),
-            native_sha256: manifest.native.sha256.clone(),
-        };
-        Self::start(
-            system,
-            None,
-            identity,
-            options.native,
-            options.hardware,
-            options.vertex_shading,
-            device,
-        )
-    }
-
     /// FableOne: Opens a game from the library: the title's own file, the code
     /// recompiled for it on this device, and where its saves live.
-    #[cfg(feature = "recompiler")]
     pub fn open_game(options: GameOptions<'_>) -> Result<Self, String> {
         if !options.hardware && options.vertex_shading != VertexShading::Automatic {
             return Err("title_vertex_policy_requires_vulkan".into());
@@ -171,6 +107,9 @@ impl Session {
             Some(
                 system
                     .gpu
+                    // CodexAstraUlt: This player reads fixed guest-sized planes
+                    // through read_screen; remove unused upright captures while
+                    // retaining native readback, rendering and guest visibility.
                     .enable_hardware_renderer_with_presentation(
                         1,
                         None,
@@ -591,8 +530,7 @@ impl Session {
             hardware
         });
         let mut report = json!({"schema_version":1,"kind":"droidds_title_session","program_id":self.identity.program_id,
-            "manifest_sha256":self.identity.manifest_sha256,"input_sha256":self.identity.input_sha256,
-            "native_sha256":self.identity.native_sha256,
+            "code_hash":self.identity.code_hash,
             "status":if self.failure.is_some(){"failed"}else if self.system.exited{"exited"}else if self.paused{"paused"}else{"running"},
             "error":self.failure,"native":self.native,"native_scope":"immutable_base_modules_interpreted",
             "renderer":if self.hardware{"vulkan"}else{"software"},"device":self.device,

@@ -367,7 +367,7 @@ fn native_with(
 fn build(text: &[u8], seeds: &[(u32, Source)]) -> (Image, Loaded) {
     let program = Program { text: Segment { base: START, bytes: text.to_vec() }, seeds: seeds.to_vec(), slots: None };
     let analysis = discover::analyze(&program);
-    let image = compile(&program, &analysis, Arch::host().expect("a supported host"), 2, &|_: Progress| {}).unwrap();
+    let image = compile(&program, &analysis, Arch::host().expect("a supported host"), 2, &|_: Progress| true).unwrap();
     let loaded = image.load().unwrap();
     (image, loaded)
 }
@@ -377,7 +377,9 @@ fn initial(seed: u64, thumb: bool) -> Cpu {
     let mut cpu = Cpu::new();
     for register in cpu.regs.iter_mut() {
         // a mix of small numbers, numbers near the edges and anything
-        *register = match rng.below(4) {
+        *register = match rng.below(5) {
+            // FableOne: the amounts where shifts by a register change behaviour
+            4 => rng.pick(&[0, 1, 31, 32, 33, 255, 256, 0x8000_0000, 0xFFFF_FFFF]),
             0 => rng.below(64),
             1 => 0u32.wrapping_sub(rng.below(64)),
             2 => 0x7FFF_FFF0 + rng.below(32),
@@ -609,7 +611,7 @@ fn code_for_arm64_links_its_calls_to_function_starts() {
     ]);
     let program = Program { text: Segment { base: START, bytes: text }, seeds: vec![ENTRY], slots: None };
     let analysis = discover::analyze(&program);
-    let image = compile(&program, &analysis, Arch::Aarch64, 1, &|_: Progress| {}).unwrap();
+    let image = compile(&program, &analysis, Arch::Aarch64, 1, &|_: Progress| true).unwrap();
     assert_eq!(image.arch, Arch::Aarch64);
     assert!(image.load().is_err() || Arch::host() == Some(Arch::Aarch64));
     let starts: Vec<u32> = std::iter::once(0).chain(image.entries.iter().map(|&(_, offset)| offset)).collect();
@@ -640,6 +642,7 @@ fn random_arm(rng: &mut Rng) -> u32 {
             let opcode = rng.below(16);
             let s = (8..=11).contains(&opcode) || rng.one_in(2);
             let rn = if rng.one_in(12) { 15 } else { rn };
+            let rm = if rng.one_in(16) { 15 } else { rm };
             let operand = match rng.below(3) {
                 0 => 1 << 25 | rng.below(16) << 8 | rng.below(256),
                 1 => rng.below(32) << 7 | rng.below(4) << 5 | rm,
@@ -664,6 +667,8 @@ fn random_arm(rng: &mut Rng) -> u32 {
             // ldr, str, ldrb and strb around r10
             let (load, byte, up) = (rng.below(2), rng.below(2), rng.below(2));
             let form = rng.below(8);
+            // FableOne: a store of pc stores the address plus 12
+            let rd = if load == 0 && rng.one_in(12) { 15 } else { rd };
             let common = 1 << 26 | up << 23 | byte << 22 | load << 20 | 10 << 16 | rd << 12;
             match form {
                 0 => common | 1 << 24 | 1 << 21 | rng.below(9),
@@ -904,7 +909,7 @@ fn throughput() {
     for &arch in arches {
         for threads in [1, threads] {
             let started = std::time::Instant::now();
-            let image = compile(&program, &analysis, arch, threads, &|_: Progress| {}).unwrap();
+            let image = compile(&program, &analysis, arch, threads, &|_: Progress| true).unwrap();
             let seconds = started.elapsed().as_secs_f64();
             let stats = image.stats;
             println!(
@@ -918,4 +923,262 @@ fn throughput() {
             );
         }
     }
+}
+
+/// FableOne: Whether an ARM instruction leaves the registers in `kept` alone,
+/// judged by every field that can name a register, so it turns down more
+/// than it has to.
+fn spares(word: u32, kept: u32) -> bool {
+    if (word >> 25) & 7 == 0b100 {
+        return word & kept & 0xFFFF == 0 && kept & (1 << ((word >> 16) & 0xF)) == 0;
+    }
+    [0, 8, 12, 16].into_iter().all(|at| kept & (1 << ((word >> at) & 0xF)) == 0)
+}
+
+fn sparing(rng: &mut Rng, kept: u32) -> u32 {
+    loop {
+        let word = random_arm(rng);
+        if spares(word, kept) {
+            return word;
+        }
+    }
+}
+
+/// FableOne: A Thumb instruction that leaves lr and r8 alone, for the bodies
+/// of functions that have to find their way back.
+fn sparing_thumb(rng: &mut Rng) -> u16 {
+    loop {
+        let half = random_thumb(rng);
+        // the high register forms can write anything, and a push, a pop or
+        // a move of sp would leave the return address somewhere else
+        if half & 0xFC00 != 0x4400 && half & 0xF600 != 0xB400 && half & 0xFF00 != 0xB000 {
+            return half;
+        }
+    }
+}
+
+const R8: u32 = 1 << 8;
+const R9: u32 = 1 << 9;
+const LR: u32 = 1 << 14;
+
+/// FableOne: A random ARM program with the control flow titles are made of:
+/// forward skips, counted loops, calls that nest, returns of every kind and
+/// calls through a register into ARM and Thumb functions, with random
+/// instructions between them all.
+fn structured_arm(rng: &mut Rng) -> (Vec<u8>, Vec<(u32, Source)>, u32) {
+    enum Item {
+        Word(u32),
+        /// a call of a leaf, with a condition
+        Call(usize, u32),
+    }
+    // the leaves first, so calls know how many there are
+    let leaf_count = 2 + rng.below(3) as usize;
+    let mut leaves: Vec<Vec<Item>> = Vec::new();
+    for k in 0..leaf_count {
+        let mut body: Vec<Item> = (0..rng.below(6)).map(|_| Item::Word(sparing(rng, R8 | R9 | LR))).collect();
+        let kind = rng.below(5);
+        let mut leaf = Vec::new();
+        match kind {
+            0 => {
+                leaf.append(&mut body);
+                leaf.push(Item::Word(0xE12F_FF1E)); // bx lr
+            }
+            1 => {
+                leaf.push(Item::Word(0xE92D_4010)); // push {r4, lr}
+                leaf.append(&mut body);
+                leaf.push(Item::Word(0xE8BD_8010)); // pop {r4, pc}
+            }
+            2 => {
+                leaf.append(&mut body);
+                leaf.push(Item::Word(0xE1A0_F00E)); // mov pc, lr
+            }
+            3 => {
+                // a conditional return, then the rest
+                leaf.push(Item::Word(rng.below(14) << 28 | 0x012F_FF1E));
+                leaf.append(&mut body);
+                leaf.push(Item::Word(0xE12F_FF1E));
+            }
+            _ => {
+                // a call of a later leaf from inside this one
+                leaf.push(Item::Word(0xE52D_E004)); // push {lr}
+                leaf.append(&mut body);
+                if k + 1 < leaf_count {
+                    leaf.push(Item::Call(k + 1 + rng.below((leaf_count - k - 1) as u32) as usize, 0xE));
+                }
+                leaf.push(Item::Word(0xE49D_F004)); // pop {pc}
+            }
+        }
+        leaves.push(leaf);
+    }
+    let mut main: Vec<Item> = Vec::new();
+    for _ in 0..3 + rng.below(8) {
+        match rng.below(8) {
+            0 | 1 => {
+                // skip the next few when a condition holds
+                let skipped = 1 + rng.below(3);
+                main.push(Item::Word(rng.below(15) << 28 | 0x0A00_0000 | (skipped - 1)));
+                main.extend((0..skipped).map(|_| Item::Word(sparing(rng, R8 | R9))));
+            }
+            2 => {
+                // a loop counted down in r9
+                let length = 1 + rng.below(4);
+                main.push(Item::Word(0xE3A0_9000 | (1 + rng.below(4))));
+                main.extend((0..length).map(|_| Item::Word(sparing(rng, R8 | R9))));
+                main.push(Item::Word(0xE259_9001)); // subs r9, r9, #1
+                main.push(Item::Word(0x1A00_0000 | (0u32.wrapping_sub(length + 3) & 0x00FF_FFFF)));
+            }
+            3 | 4 => {
+                let condition = if rng.one_in(3) { rng.below(14) } else { 0xE };
+                main.push(Item::Call(rng.below(leaf_count as u32) as usize, condition));
+            }
+            5 => main.push(Item::Word(0xE12F_FF38)), // blx r8
+            _ => main.push(Item::Word(sparing(rng, R8 | R9))),
+        }
+    }
+    main.push(Item::Word(0xEF00_0000 | CHECKPOINT));
+
+    // where everything goes, then the calls can be given their offsets
+    let mut starts = Vec::new();
+    let mut at = main.len() as u32;
+    for leaf in &leaves {
+        starts.push(at);
+        at += leaf.len() as u32;
+    }
+    let mut words = Vec::new();
+    for item in main.iter().chain(leaves.iter().flatten()) {
+        let index = words.len() as u32;
+        words.push(match *item {
+            Item::Word(word) => word,
+            Item::Call(leaf, condition) => {
+                condition << 28 | 0x0B00_0000 | (starts[leaf].wrapping_sub(index + 2) & 0x00FF_FFFF)
+            }
+        });
+    }
+    // a Thumb function after the ARM ones, for blx r8 to reach some of the time
+    let thumb_at = START + words.len() as u32 * 4;
+    let mut halves: Vec<u16> = vec![0xB500]; // push {lr}
+    halves.extend((0..rng.below(6)).map(|_| sparing_thumb(rng)));
+    halves.push(0xBD00); // pop {pc}
+    let mut text = arm(&words);
+    text.extend(thumb(&halves));
+    let mut seeds = vec![ENTRY, (thumb_at | 1, Source::Pointer)];
+    seeds.extend(starts.iter().map(|&start| (START + start * 4, Source::Pointer)));
+    let through_register = if rng.one_in(2) { thumb_at | 1 } else { START + starts[0] * 4 };
+    (text, seeds, through_register)
+}
+
+#[test]
+fn random_arm_programs_with_calls_loops_and_returns_match_the_interpreter() {
+    let (mut native, mut other) = (0, 0);
+    for seed in 1..=1200u64 {
+        let mut rng = Rng(seed.wrapping_mul(0xD6E8_FEB8_6659_FD93) | 1);
+        let (text, seeds, through_register) = structured_arm(&mut rng);
+        let mut cpu = initial(seed, false);
+        cpu.regs[8] = through_register;
+        // FableOne: the stack clear of where r11's block transfers land
+        cpu.regs[13] = DATA + 0x1C00;
+        let counts = check(&format!("structured arm seed {seed}"), &text, &seeds, &cpu, &Memory::new(seed), false);
+        native += counts.native;
+        other += counts.callbacks + counts.stepped;
+    }
+    assert!(native > 10 * (other + 1), "{native} native, {other} interpreted");
+    println!("structured arm: {native} instructions ran natively, {other} through the interpreter");
+}
+
+/// FableOne: The same for Thumb: skips, calls with bl and through a register,
+/// an ARM function reached with blx, returns by bx and by pop, and pc read as
+/// an operand.
+fn structured_thumb(rng: &mut Rng) -> (Vec<u8>, Vec<(u32, Source)>, u32) {
+    enum Item {
+        Half(u16),
+        /// bl to a Thumb leaf, or blx to the ARM one
+        Call(Option<usize>),
+    }
+    let leaf_count = 2 + rng.below(2) as usize;
+    let leaves: Vec<Vec<u16>> = (0..leaf_count)
+        .map(|_| {
+            let body: Vec<u16> = (0..rng.below(6)).map(|_| sparing_thumb(rng)).collect();
+            if rng.one_in(2) {
+                body.into_iter().chain([0x4770]).collect() // bx lr
+            } else {
+                [0xB500].into_iter().chain(body).chain([0xBD00]).collect()
+            }
+        })
+        .collect();
+    let mut main: Vec<Item> = Vec::new();
+    for _ in 0..3 + rng.below(8) {
+        match rng.below(9) {
+            0 | 1 => {
+                let skipped = 1 + rng.below(3);
+                main.push(Item::Half((0xD000 | rng.below(14) << 8 | (skipped - 1)) as u16));
+                main.extend((0..skipped).map(|_| Item::Half(sparing_thumb(rng))));
+            }
+            2 | 3 => main.push(Item::Call(Some(rng.below(leaf_count as u32) as usize))),
+            4 => main.push(Item::Call(None)),
+            5 => main.push(Item::Half(0x47C0)), // blx r8
+            // add, cmp and mov with pc as the source
+            6 => main.push(Item::Half((rng.pick(&[0x4478, 0x4578, 0x4678]) | rng.pick(&[0, 1, 2, 3, 4, 7])) as u16)),
+            _ => main.push(Item::Half(sparing_thumb(rng))),
+        }
+    }
+    main.push(Item::Half(0xDF00 | CHECKPOINT as u16));
+    let size = |item: &Item| if matches!(item, Item::Call(_)) { 2 } else { 1 };
+    let mut at: u32 = main.iter().map(size).sum();
+    let mut starts = Vec::new();
+    for leaf in &leaves {
+        starts.push(at);
+        at += leaf.len() as u32;
+    }
+    // the ARM function sits on a word boundary after the Thumb code
+    let arm_at = (at + 1) & !1;
+    let mut halves: Vec<u16> = Vec::new();
+    for item in &main {
+        let index = halves.len() as u32;
+        match *item {
+            Item::Half(half) => halves.push(half),
+            Item::Call(leaf) => {
+                // the offset is from the pair's address plus 4, and blx
+                // rounds that down to a word
+                let from = index + 2;
+                let (target, low) = match leaf {
+                    Some(leaf) => (starts[leaf], 0xF800),
+                    None => (arm_at, 0xE800),
+                };
+                let offset = if leaf.is_some() { target.wrapping_sub(from) } else { target.wrapping_sub(from & !1) };
+                halves.push((0xF000 | (offset >> 11) & 0x7FF) as u16);
+                halves.push((low | offset & 0x7FF) as u16);
+            }
+        }
+    }
+    halves.extend(leaves.iter().flatten());
+    if halves.len() as u32 != arm_at {
+        halves.push(0x46C0); // nop
+    }
+    let mut text = thumb(&halves);
+    let mut words: Vec<u32> = (0..rng.below(5)).map(|_| sparing(rng, R8 | R9 | LR)).collect();
+    words.push(0xE12F_FF1E); // bx lr
+    text.extend(arm(&words));
+    let arm_address = START + arm_at * 2;
+    let mut seeds = vec![THUMB_ENTRY, (arm_address, Source::Pointer)];
+    seeds.extend(starts.iter().map(|&start| ((START + start * 2) | 1, Source::Pointer)));
+    let through_register = if rng.one_in(2) { arm_address } else { (START + starts[0] * 2) | 1 };
+    (text, seeds, through_register)
+}
+
+#[test]
+fn random_thumb_programs_with_calls_and_returns_match_the_interpreter() {
+    let (mut native, mut other) = (0, 0);
+    for seed in 1..=1200u64 {
+        let mut rng = Rng(seed.wrapping_mul(0xA24B_AED4_963E_E407) | 1);
+        let (text, seeds, through_register) = structured_thumb(&mut rng);
+        let mut cpu = initial(seed, true);
+        cpu.regs[8] = through_register;
+        // FableOne: the stack clear of where r11's block transfers land
+        cpu.regs[13] = DATA + 0x1C00;
+        let counts = check(&format!("structured thumb seed {seed}"), &text, &seeds, &cpu, &Memory::new(seed), false);
+        native += counts.native;
+        other += counts.callbacks + counts.stepped;
+    }
+    assert!(native > 10 * (other + 1), "{native} native, {other} interpreted");
+    println!("structured thumb: {native} instructions ran natively, {other} through the interpreter");
 }

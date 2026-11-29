@@ -29,6 +29,7 @@ fn main() {
         if shown.swap(percent, Ordering::Relaxed) != percent && percent.is_multiple_of(10) {
             eprintln!("{percent}%");
         }
+        true
     };
     match title::recompile_to(Path::new(rom), Path::new(output), arch, threads, &progress) {
         Ok((image, timing)) => {

@@ -3,26 +3,19 @@
 
 use super::*;
 use droidds_runtime_probe::fixture;
-use sha2::{Digest, Sha256};
 use std::{fs, os::unix::fs::PermissionsExt, path::PathBuf};
 
 static SERIAL: Mutex<()> = Mutex::new(());
 static NEXT_FIXTURE: AtomicU64 = AtomicU64::new(0);
 
-fn hash(bytes: &[u8]) -> String {
-    format!("{:x}", Sha256::digest(bytes))
-}
-
-// CodexAstraUlt: Build an independently hashed manifest around one original
-// image. The placeholder library is identified honestly and never loaded by
-// these interpreter-only FFI tests; native admission belongs to runtime tests.
+// FableOne: One authored game file and a save folder. Its code is only
+// recompiled by the tests that ask for it; the rest run the interpreter.
 struct Fixture {
     root: PathBuf,
     input: PathBuf,
-    libraries: PathBuf,
+    code: PathBuf,
     runtime: PathBuf,
     bytes: Vec<u8>,
-    manifest: Vec<u8>,
 }
 
 impl Fixture {
@@ -34,9 +27,8 @@ impl Fixture {
         ));
         fs::create_dir(&root).unwrap();
         let input = root.join("original.cxi");
-        let libraries = root.join("libraries");
+        let code = root.join("code.ddsaot");
         let runtime = root.join("runtime");
-        fs::create_dir(&libraries).unwrap();
         fs::create_dir(&runtime).unwrap();
         fs::write(
             runtime.join("owner-save"),
@@ -49,45 +41,12 @@ impl Fixture {
         }
         fs::write(&input, &bytes).unwrap();
         fs::set_permissions(&input, fs::Permissions::from_mode(0o400)).unwrap();
-        let title = zakuro_fs::Title::load(&input).unwrap();
-        let code = title.code().unwrap();
-        let mut offset = 0usize;
-        let segments: Vec<_> = [title.exheader.text, title.exheader.rodata, title.exheader.data]
-            .into_iter().zip(["text", "rodata", "data"]).map(|(info, name)| {
-                let value = json!({"name":name,"address":info.address,"offset":offset,
-                    "size":info.size,"mapped_bytes":u64::from(info.num_pages)*4096,
-                    "sha256":hash(&code[offset..offset+info.size as usize]),"hash_scope":"logical_segment_bytes"});
-                offset += info.num_pages as usize * 4096;
-                value
-            }).collect();
-        let components: Vec<_> = [
-            ("ncch_header", "identity/ncch-header.bin", &bytes[..512]),
-            ("exheader", "identity/exheader.bin", title.exheader_bytes()),
-            ("decompressed_code", "identity/code.bin", code.as_slice()),
-        ]
-        .into_iter()
-        .map(|(kind, path, content)| {
-            json!({"kind":kind,"path":path,
-            "bytes":content.len(),"sha256":hash(content)})
-        })
-        .collect();
-        let native_bytes = b"original unloaded FFI placeholder";
-        fs::write(libraries.join("libdroidds_title.so"), native_bytes).unwrap();
-        let manifest = serde_json::to_vec(&json!({"schema_version":1,"kind":"droidds_android_title",
-            "program_id":format!("{:016x}",title.program_id()),
-            "input":{"bytes":bytes.len(),"sha256":hash(&bytes)},
-            "native":{"file":"libdroidds_title.so","bytes":native_bytes.len(),"sha256":hash(native_bytes)},
-            "abi":4,"generation":3,"prepared":{"container":"ncch",
-                "ncch_format_version":title.ncch.version,"remaster_version":title.exheader.remaster_version,
-                "cia_title_version":null,"bss_size":title.exheader.bss_size,
-                "segments":segments,"components":components}})).unwrap();
         Self {
             root,
             input,
-            libraries,
+            code,
             runtime,
             bytes,
-            manifest,
         }
     }
 
@@ -98,19 +57,20 @@ impl Fixture {
     // CodexAstraUlt: Exercise the C renderer discriminant independently from
     // the runtime enum, with a nonzero sentinel to detect stale ownership outputs.
     fn open_renderer(&self, renderer: u32) -> (u64, Value) {
+        self.open_code(renderer, false)
+    }
+
+    fn open_code(&self, renderer: u32, native: bool) -> (u64, Value) {
         let input = CString::new(self.input.to_str().unwrap()).unwrap();
-        let libraries = CString::new(self.libraries.to_str().unwrap()).unwrap();
+        let code = CString::new(self.code.to_str().unwrap()).unwrap();
         let runtime = CString::new(self.runtime.to_str().unwrap()).unwrap();
         let mut token = 42;
-        // SAFETY: All pointers are backed by live distinct strings/bytes/u64.
+        // SAFETY: All pointers are backed by live distinct strings/u64.
         let report = unsafe {
-            decode(droidds_title_open(
-                self.manifest.as_ptr(),
-                self.manifest.len(),
+            decode(droidds_game_open(
                 input.as_ptr(),
-                libraries.as_ptr(),
+                if native { code.as_ptr() } else { ptr::null() },
                 runtime.as_ptr(),
-                0,
                 renderer,
                 &mut token,
             ))
@@ -208,16 +168,12 @@ impl Buffers {
 fn invalid_open_revokes_only_its_output_and_returns_owned_json() {
     let _serial = SERIAL.lock().unwrap();
     let mut token = 42;
-    let manifest = b"{}";
     // SAFETY: Null path rejection precedes dereferencing any absent path.
     let value = unsafe {
-        decode(droidds_title_open(
-            manifest.as_ptr(),
-            manifest.len(),
+        decode(droidds_game_open(
             ptr::null(),
             ptr::null(),
             ptr::null(),
-            0,
             0,
             &mut token,
         ))
@@ -225,26 +181,10 @@ fn invalid_open_revokes_only_its_output_and_returns_owned_json() {
     assert_eq!(value["status"], "failed");
     assert_eq!(token, 0);
     let value = unsafe {
-        decode(droidds_title_open(
-            ptr::null(),
-            MANIFEST_LIMIT + 1,
+        decode(droidds_game_open(
             ptr::null(),
             ptr::null(),
             ptr::null(),
-            0,
-            0,
-            &mut token,
-        ))
-    };
-    assert_eq!(value["status"], "failed");
-    let value = unsafe {
-        decode(droidds_title_open(
-            ptr::null(),
-            0,
-            ptr::null(),
-            ptr::null(),
-            ptr::null(),
-            0,
             0,
             ptr::null_mut(),
         ))
@@ -270,10 +210,7 @@ fn invalid_renderer_selection_does_not_replace_an_existing_owner() {
         let (rejected, value) = fixture.open_renderer(renderer);
         assert_eq!(rejected, 0);
         assert_eq!(value["status"], "failed");
-        assert_eq!(
-            value["error"],
-            "invalid title manifest length or route options"
-        );
+        assert_eq!(value["error"], "invalid renderer selection");
         assert_eq!(report(token), before);
         fixture.preserved();
     }
@@ -379,26 +316,20 @@ fn stale_wrong_thread_and_competing_open_cannot_take_session_ownership() {
     assert_eq!(other_token, 0);
     assert_eq!(rejected["status"], "failed");
     let input = fixture.input.clone();
-    let libraries = fixture.libraries.clone();
     let runtime = fixture.root.join("competing-runtime");
     let runtime_check = runtime.clone();
-    let manifest = fixture.manifest.clone();
     std::thread::spawn(move || {
         assert_eq!(report(token)["status"], "failed");
         assert_eq!(droidds_title_close(token), -1);
         assert_eq!(droidds_title_pause(token), -1);
         let input = CString::new(input.to_str().unwrap()).unwrap();
-        let libraries = CString::new(libraries.to_str().unwrap()).unwrap();
         let runtime = CString::new(runtime.to_str().unwrap()).unwrap();
         let mut other_token = 99;
         let result = unsafe {
-            decode(droidds_title_open(
-                manifest.as_ptr(),
-                manifest.len(),
+            decode(droidds_game_open(
                 input.as_ptr(),
-                libraries.as_ptr(),
+                ptr::null(),
                 runtime.as_ptr(),
-                0,
                 0,
                 &mut other_token,
             ))
@@ -444,5 +375,74 @@ fn original_guest_exit_is_reported_and_close_preserves_input_and_save() {
     assert_eq!(result["gpu"]["draw_calls"], 2);
     assert_eq!(droidds_title_close(token.0), 0);
     token.0 = 0;
+    fixture.preserved();
+}
+
+// FableOne: The three calls a library needs, through the same boundary the
+// app uses: say what a file is, recompile it with progress that can stop
+// it, and play from the result.
+#[test]
+fn a_game_is_inspected_recompiled_and_played_through_the_boundary() {
+    let _serial = SERIAL.lock().unwrap();
+    let fixture = Fixture::new(false);
+    let input = CString::new(fixture.input.to_str().unwrap()).unwrap();
+    let output = CString::new(fixture.code.to_str().unwrap()).unwrap();
+    let info = unsafe { decode(droidds_game_inspect(input.as_ptr())) };
+    assert_eq!(info["status"], "readable", "{info}");
+    assert_eq!(info["file_bytes"], fixture.bytes.len());
+    assert!(info["code_bytes"].as_u64().unwrap() > 0);
+    let not_a_game = CString::new(fixture.runtime.join("owner-save").to_str().unwrap()).unwrap();
+    assert_eq!(
+        unsafe { decode(droidds_game_inspect(not_a_game.as_ptr())) }["status"],
+        "failed"
+    );
+
+    // told to stop before it starts, nothing is left behind
+    let progress = RecompileProgress::default();
+    progress.cancel.store(1, Ordering::Relaxed);
+    let stopped = unsafe {
+        decode(droidds_game_recompile(
+            input.as_ptr(),
+            output.as_ptr(),
+            2,
+            &progress,
+        ))
+    };
+    assert_eq!(stopped["status"], "cancelled", "{stopped}");
+    assert!(!fixture.code.exists());
+    assert_eq!(fs::read_dir(&fixture.root).unwrap().count(), 2);
+
+    let progress = RecompileProgress::default();
+    let made = unsafe {
+        decode(droidds_game_recompile(
+            input.as_ptr(),
+            output.as_ptr(),
+            2,
+            &progress,
+        ))
+    };
+    assert_eq!(made["status"], "recompiled", "{made}");
+    assert_eq!(made["program_id"], info["program_id"]);
+    assert!(made["functions"].as_u64().unwrap() > 0);
+    let total = progress.total.load(Ordering::Relaxed);
+    assert!(total > 0 && progress.done.load(Ordering::Relaxed) == total);
+    assert!(fixture.code.is_file());
+
+    let (token, opened) = fixture.open_code(0, true);
+    assert_eq!(opened["status"], "opened", "{opened}");
+    assert_eq!(opened["native"], true);
+    let _owner = OwnedToken(token);
+    let mut buffers = Buffers::new();
+    for _ in 0..64 {
+        if buffers.slice(token) != 0 {
+            break;
+        }
+    }
+    let report = report(token);
+    assert!(
+        report["native_instructions"].as_u64().unwrap() > 0,
+        "{report}"
+    );
+    assert!(report["code_hash"].is_string());
     fixture.preserved();
 }

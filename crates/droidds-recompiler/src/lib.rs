@@ -209,6 +209,9 @@ impl Image {
     }
 }
 
+/// FableOne: What a compilation that was told to stop fails with.
+pub const CANCELLED: &str = "recompiling was cancelled";
+
 /// FableOne: How a compilation is going, for whoever shows it.
 pub struct Progress {
     pub done: usize,
@@ -244,13 +247,14 @@ fn emit(isa: &dyn isa::TargetIsa, func: ir::Function, context: &mut Context) -> 
 }
 
 /// FableOne: Recompiles a program for a processor. `progress` hears about each
-/// function as it is finished, from whichever thread finished it.
+/// function as it is finished, from whichever thread finished it, and stops
+/// the work by answering false.
 pub fn compile(
     program: &Program,
     analysis: &Analysis,
     arch: Arch,
     threads: usize,
-    progress: &(dyn Fn(Progress) + Sync),
+    progress: &(dyn Fn(Progress) -> bool + Sync),
 ) -> Result<Image, String> {
     let isa = target(arch)?;
     let isa = &*isa;
@@ -279,10 +283,14 @@ pub fn compile(
 
     let results: Vec<Mutex<Option<Result<Compiled, String>>>> = list.iter().map(|_| Mutex::new(None)).collect();
     let (next, done) = (AtomicUsize::new(0), AtomicUsize::new(0));
+    let stopped = std::sync::atomic::AtomicBool::new(false);
     let worker = || {
         let mut fctx = FunctionBuilderContext::new();
         let mut context = Context::new();
         loop {
+            if stopped.load(Ordering::Relaxed) {
+                break;
+            }
             let i = next.fetch_add(1, Ordering::Relaxed);
             let Some(&(entry, function)) = list.get(i) else { break };
             let index = i as u32 + 1;
@@ -307,7 +315,9 @@ pub fn compile(
                 .map(|(code, calls)| Compiled { code, calls, interpreted, labels: resumable.labels })
                 .map_err(|error| format!("function at 0x{entry:08X}: {error}"));
             *results[i].lock().unwrap() = Some(result);
-            progress(Progress { done: done.fetch_add(1, Ordering::Relaxed) + 1, total: list.len() });
+            if !progress(Progress { done: done.fetch_add(1, Ordering::Relaxed) + 1, total: list.len() }) {
+                stopped.store(true, Ordering::Relaxed);
+            }
         }
     };
     std::thread::scope(|scope| {
@@ -316,6 +326,10 @@ pub fn compile(
         }
         worker();
     });
+
+    if stopped.load(Ordering::Relaxed) {
+        return Err(CANCELLED.into());
+    }
 
     // one after another, the lookup call first
     let (lookup, lookup_calls) =

@@ -22,10 +22,13 @@ How DroiDDS is put together. Parts marked *planned* do not exist yet.
 | --- | --- | --- |
 | ROM reading and function discovery | `vendor/3dsrecomp` | Works. Upstream code, lightly patched. |
 | Recompiler: ARM/Thumb to machine code | `crates/droidds-recompiler` | Works on x86-64 and on ARM64 Linux, checked against the interpreter on both. Not yet run on Android. |
-| Game runtime | `vendor/zakuro`, `crates/droidds-title-runtime` | Works. `Session::open_game` runs a ROM from a recompiled image. |
-| Native bridge for Android | `crates/droidds-title-player`, `android/title/jni` | Exists for the old prototype. Needs the library calls added. |
-| Android app | `android/title` | Old single-game test screen. The library app is planned. |
-| Old PC pipeline | `tools/`, `crates/droidds-title-builder`, `crates/droidds-native-title-tools` | Superseded. Kept until the app replaces it. |
+| Game runtime | `vendor/zakuro`, `crates/droidds-title-runtime` | Works. `Session::open_game` runs a ROM from a recompiled image; there is no other way in. |
+| Boundary the app calls | `crates/droidds-title-player` | Works and tested: inspect a ROM, recompile it with progress and cancel, open a game, run frames, pause, report. |
+| Android app | `android/title` | Not built. Holds the old single-game screen's Java and JNI, written against calls that no longer exist. The library app is planned and will be made from it. |
+| Authored test games | `crates/droidds-runtime-probe` | Two small original 3DS programs the tests run. |
+
+The PC pipeline (C generation, desktop compilation, per-game APK packaging
+and its scripts) was removed on 2026-11-28.
 
 ## Recompiling a game
 

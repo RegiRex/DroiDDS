@@ -283,9 +283,9 @@ fn image(operation: Operation) -> Vec<u8> {
             if matches!(operation, Operation::Read | Operation::LinkedRead) {
                 guest.load(0, 10, 8);
                 guest.expect(0, PAYLOAD.len() as u32);
-                for (i, word) in PAYLOAD.chunks_exact(4).enumerate() {
+                for (i, word) in PAYLOAD.as_chunks::<4>().0.iter().enumerate() {
                     guest.load(0, 11, 0x20 + 4 * i as u32);
-                    guest.expect(0, u32::from_le_bytes(word.try_into().unwrap()));
+                    guest.expect(0, u32::from_le_bytes(*word));
                 }
             }
         }
@@ -313,16 +313,9 @@ fn image(operation: Operation) -> Vec<u8> {
 // CodexAstraUlt: Reopen the same app-private data directory while independently
 // admitting each original executable; original inputs remain immutable.
 fn open(fixture: &Fixture, data: &std::path::Path, native: bool) -> Session {
-    Session::open(OpenOptions {
-        manifest_json: &serde_json::to_vec(&fixture.manifest).unwrap(),
-        input: &fixture.input,
-        native_directory: &fixture.native,
-        data_directory: data,
-        native,
-        hardware: false,
-        vertex_shading: VertexShading::Automatic,
-    })
-    .unwrap()
+    fixture
+        .open_with(data, native, false, VertexShading::Automatic)
+        .unwrap()
 }
 
 fn complete(session: &mut Session) {

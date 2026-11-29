@@ -7,3 +7,7 @@ date,commit,machine,suite,passed,failed,notes
 2026-11-28,388c7b6,GitHub ARM64 runner,droidds-recompiler,10,0,first execution of the ARM64 output; CI run 46216340490
 2026-11-28,388c7b6,GitHub ARM64 runner,droidds-title-runtime --features recompiler (recompiled game test),1,0,authored game played from an ARM64 image
 2026-11-28,388c7b6,GitHub x86-64 runner,droidds-recompiler,10,0,CI run 46216340490
+2026-11-28,this commit,PC x86-64,droidds-recompiler,12,0,adds 2400 random programs with calls loops returns and mode switches x 12 run modes
+2026-11-28,this commit,PC x86-64,droidds-title-runtime,23,0,manifest route removed; every native test now uses the recompiler; 3 manifest-only tests dropped
+2026-11-28,this commit,PC x86-64,droidds-title-player,7,0,adds inspect/recompile/cancel/open through the C boundary
+2026-11-28,this commit,PC x86-64,vendored zakuro-core + zakuro-fs + zakuro-gpu,442,0,9 ignored in zakuro-gpu

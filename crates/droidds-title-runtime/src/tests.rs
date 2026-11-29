@@ -7,7 +7,6 @@ use sha2::{Digest, Sha256};
 use std::{
     fs,
     path::PathBuf,
-    process::Command,
     sync::{
         atomic::{AtomicU64, Ordering},
         Mutex,
@@ -34,14 +33,16 @@ fn digest(bytes: &[u8]) -> String {
 struct Fixture {
     root: PathBuf,
     input: PathBuf,
-    native: PathBuf,
+    /// FableOne: the image the recompiler made, when the fixture asked for one.
+    code: PathBuf,
     data: PathBuf,
-    manifest: Value,
+    input_sha256: String,
 }
 
 impl Fixture {
-    // CodexAstraUlt: The expected manifest is assembled independently from the
-    // parser-visible original bytes; every component has a real SHA-256 identity.
+    // FableOne: The title is written as a game file; its code is recompiled
+    // here, in-process, when a test wants to run it natively. This used to
+    // generate C and run the system's C compiler.
     fn new(image: Vec<u8>, compile: bool) -> Self {
         let root = std::env::temp_dir().join(format!(
             "droidds-title-runtime-{}-{}",
@@ -50,9 +51,8 @@ impl Fixture {
         ));
         fs::create_dir(&root).unwrap();
         let input = root.join("owned-original.cxi");
-        let native = root.join("installer");
+        let code = root.join("code.ddsaot");
         let data = root.join("runtime");
-        fs::create_dir(&native).unwrap();
         fs::create_dir(&data).unwrap();
         fs::write(&input, &image).unwrap();
         fs::write(
@@ -60,96 +60,36 @@ impl Fixture {
             b"preserve existing save bytes",
         )
         .unwrap();
-        let library = native.join("libdroidds_title.so");
         if compile {
-            let generated = root.join("generated");
-            let report = droidds_title_builder::prepare(&input, &generated).unwrap();
-            let mut command = Command::new("cc");
-            command
-                .args([
-                    "-O2",
-                    "-ffp-contract=off",
-                    "-fno-math-errno",
-                    "-fPIC",
-                    "-shared",
-                    "-Wl,--no-undefined",
-                    "-o",
-                ])
-                .arg(&library)
-                .arg("-I")
-                .arg(generated.join("generated"));
-            for source in report["sources"].as_array().unwrap() {
-                command.arg(generated.join(source.as_str().unwrap()));
-            }
-            let result = command.arg("-lm").output().unwrap();
-            assert!(
-                result.status.success(),
-                "{}",
-                String::from_utf8_lossy(&result.stderr)
-            );
-        } else {
-            fs::write(&library, b"original unused interpreter-only marker").unwrap();
+            let arch = droidds_recompiler::Arch::host().unwrap();
+            droidds_recompiler::title::recompile_to(&input, &code, arch, 2, &|_| true).unwrap();
         }
-        let title = zakuro_fs::Title::load(&input).unwrap();
-        let code = title.code().unwrap();
-        let components: Vec<_> = [
-            ("ncch_header", "identity/ncch-header.bin", &image[..512]),
-            ("exheader", "identity/exheader.bin", title.exheader_bytes()),
-            ("decompressed_code", "identity/code.bin", code.as_slice()),
-        ]
-        .into_iter()
-        .map(|(kind, path, bytes)| {
-            json!({"kind":kind,"path":path,
-            "bytes":bytes.len(),"sha256":digest(bytes)})
-        })
-        .collect();
-        let mut offset = 0;
-        let segments: Vec<_> = [
-            title.exheader.text,
-            title.exheader.rodata,
-            title.exheader.data,
-        ]
-        .into_iter()
-        .zip(["text", "rodata", "data"])
-        .map(|(segment, name)| {
-            let bytes = &code[offset..offset + segment.size as usize];
-            let value = json!({"name":name,"address":segment.address,"offset":offset,
-                    "size":segment.size,"mapped_bytes":u64::from(segment.num_pages)*4096,
-                    "sha256":digest(bytes),"hash_scope":"logical_segment_bytes"});
-            offset += segment.num_pages as usize * 4096;
-            value
-        })
-        .collect();
-        let library = fs::read(library).unwrap();
-        let manifest = json!({"schema_version":1,"kind":"droidds_android_title",
-            "program_id":format!("{:016x}",title.program_id()),"abi":4,"generation":3,
-            "input":{"bytes":image.len(),"sha256":digest(&image)},
-            "native":{"file":"libdroidds_title.so","bytes":library.len(),"sha256":digest(&library)},
-            "prepared":{"container":"ncch","ncch_format_version":title.ncch.version,
-                "remaster_version":title.exheader.remaster_version,"cia_title_version":null,
-                "bss_size":title.exheader.bss_size,"segments":segments,"components":components}});
         Self {
             root,
             input,
-            native,
+            code,
             data,
-            manifest,
+            input_sha256: digest(&image),
         }
     }
 
     fn open(&self, native: bool) -> Result<Session, String> {
-        self.open_manifest(&self.manifest, native)
+        self.open_with(&self.data, native, false, VertexShading::Automatic)
     }
 
-    fn open_manifest(&self, manifest: &Value, native: bool) -> Result<Session, String> {
-        Session::open(OpenOptions {
-            manifest_json: &serde_json::to_vec(manifest).unwrap(),
+    fn open_with(
+        &self,
+        data: &std::path::Path,
+        native: bool,
+        hardware: bool,
+        vertex_shading: VertexShading,
+    ) -> Result<Session, String> {
+        Session::open_game(GameOptions {
             input: &self.input,
-            native_directory: &self.native,
-            data_directory: &self.data,
-            native,
-            hardware: false,
-            vertex_shading: VertexShading::Automatic,
+            code: native.then_some(self.code.as_path()),
+            data_directory: data,
+            hardware,
+            vertex_shading,
         })
     }
 
@@ -158,10 +98,7 @@ impl Fixture {
             fs::read(self.data.join("save-sentinel.bin")).unwrap(),
             b"preserve existing save bytes"
         );
-        assert_eq!(
-            digest(&fs::read(&self.input).unwrap()),
-            self.manifest["input"]["sha256"]
-        );
+        assert_eq!(digest(&fs::read(&self.input).unwrap()), self.input_sha256);
     }
 }
 
@@ -169,59 +106,6 @@ impl Drop for Fixture {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.root);
     }
-}
-
-#[test]
-fn manifest_rejects_unknown_duplicate_and_noncanonical_identity_fields() {
-    let fixture = Fixture::new(fixture::image(0, 0, false), false);
-    let original = serde_json::to_vec(&fixture.manifest).unwrap();
-    Manifest::parse(&original).unwrap();
-    for (key, value) in [
-        ("schema_version", json!(true)),
-        ("extra", json!(0)),
-        ("program_id", json!("0004000E12345678")),
-    ] {
-        let mut bad = fixture.manifest.clone();
-        bad[key] = value;
-        assert!(fixture.open_manifest(&bad, false).is_err());
-    }
-    let repeated = String::from_utf8(original)
-        .unwrap()
-        .replacen('{', "{\"schema_version\":1,", 1);
-    assert!(Manifest::parse(repeated.as_bytes()).is_err());
-    assert!(Manifest::parse(&vec![b' '; manifest::MAX_MANIFEST + 1]).is_err());
-    fixture.preserved();
-}
-
-#[test]
-fn input_component_layout_and_revision_mismatches_reject_before_execution() {
-    let fixture = Fixture::new(fixture::image(0, 0, false), false);
-    for mutation in [
-        "input", "code", "header", "segment", "revision", "program", "missing", "module",
-        "filename",
-    ] {
-        let mut bad = fixture.manifest.clone();
-        match mutation {
-            "input" => bad["input"]["sha256"] = json!("0".repeat(64)),
-            "code" => bad["prepared"]["components"][2]["sha256"] = json!("0".repeat(64)),
-            "header" => bad["prepared"]["components"][0]["sha256"] = json!("0".repeat(64)),
-            "segment" => bad["prepared"]["segments"][0]["sha256"] = json!("0".repeat(64)),
-            "revision" => bad["prepared"]["remaster_version"] = json!(1),
-            "program" => bad["program_id"] = json!("0004000000001234"),
-            "missing" => {
-                bad["prepared"]["components"].as_array_mut().unwrap().pop();
-            }
-            "module" => bad["prepared"]["components"]
-                .as_array_mut()
-                .unwrap()
-                .push(json!({
-                "kind":"cro","path":"identity/module-0001.bin","source_path":"../unsafe",
-                "module_name":"original","bytes":1,"sha256":"0".repeat(64)})),
-            _ => bad["native"]["file"] = json!("../foreign.so"),
-        }
-        assert!(fixture.open_manifest(&bad, false).is_err(), "{mutation}");
-    }
-    fixture.preserved();
 }
 
 #[test]
@@ -234,9 +118,7 @@ fn actual_compressed_expansion_is_bounded_before_runtime_allocation() {
     image[0x20d] |= 1;
     image[0x800 + code_len - 4..0x800 + code_len].copy_from_slice(&0x0400_0001u32.to_le_bytes());
     fs::write(&fixture.input, &image).unwrap();
-    let mut manifest = fixture.manifest.clone();
-    manifest["input"]["sha256"] = json!(digest(&image));
-    let error = fixture.open_manifest(&manifest, false).err().unwrap();
+    let error = fixture.open(false).err().unwrap();
     assert_eq!(error, "title_preflight_code_size_rejected");
     assert_eq!(
         fs::read(fixture.data.join("save-sentinel.bin")).unwrap(),
@@ -244,22 +126,29 @@ fn actual_compressed_expansion_is_bounded_before_runtime_allocation() {
     );
 }
 
+// FableOne: Recompiled code that is damaged, or was made from other bytes,
+// is turned down before any of it runs, and so is a game that is not there.
 #[test]
-fn native_hash_rejection_and_missing_input_preserve_saves() {
-    let fixture = Fixture::new(fixture::image(0, 0, false), false);
-    let mut bad = fixture.manifest.clone();
-    bad["native"]["sha256"] = json!("0".repeat(64));
-    assert!(fixture
-        .open_manifest(&bad, true)
-        .err()
-        .unwrap()
-        .contains("identity_mismatch"));
-    assert!(Session::open(OpenOptions {
-        manifest_json: &serde_json::to_vec(&fixture.manifest).unwrap(),
+fn foreign_code_and_missing_input_are_refused_and_preserve_saves() {
+    let fixture = Fixture::new(fixture::image(0, 0, false), true);
+    let bytes = fs::read(&fixture.code).unwrap();
+    let mut other = droidds_recompiler::Image::from_bytes(&bytes).unwrap();
+    other.code_hash ^= 1;
+    fs::write(&fixture.code, other.to_bytes()).unwrap();
+    assert_eq!(
+        fixture.open(true).err().unwrap(),
+        "title_code_image_is_for_other_code"
+    );
+    fs::write(&fixture.code, &bytes[..bytes.len() - 1]).unwrap();
+    assert_eq!(
+        fixture.open(true).err().unwrap(),
+        "title_code_image_rejected"
+    );
+    assert!(fixture.open(false).is_ok());
+    assert!(Session::open_game(GameOptions {
         input: &fixture.root.join("missing"),
-        native_directory: &fixture.native,
+        code: None,
         data_directory: &fixture.data,
-        native: false,
         hardware: false,
         vertex_shading: VertexShading::Automatic,
     })
@@ -273,15 +162,7 @@ fn native_hash_rejection_and_missing_input_preserve_saves() {
 fn explicit_vertex_policies_require_hardware_before_title_admission() {
     let fixture = Fixture::new(fixture::image(0, 0, false), false);
     for vertex_shading in [VertexShading::Cpu, VertexShading::Gpu] {
-        let result = Session::open(OpenOptions {
-            manifest_json: &serde_json::to_vec(&fixture.manifest).unwrap(),
-            input: &fixture.input,
-            native_directory: &fixture.native,
-            data_directory: &fixture.data,
-            native: false,
-            hardware: false,
-            vertex_shading,
-        });
+        let result = fixture.open_with(&fixture.data, false, false, vertex_shading);
         assert_eq!(result.err().unwrap(), "title_vertex_policy_requires_vulkan");
         fixture.preserved();
     }
@@ -330,12 +211,10 @@ fn optional_overlays_and_symlinked_inputs_are_rejected_without_cleanup() {
     {
         let alias = fixture.root.join("alias.cxi");
         std::os::unix::fs::symlink(&fixture.input, &alias).unwrap();
-        assert!(Session::open(OpenOptions {
-            manifest_json: &serde_json::to_vec(&fixture.manifest).unwrap(),
+        assert!(Session::open_game(GameOptions {
             input: &alias,
-            native_directory: &fixture.native,
+            code: None,
             data_directory: &fixture.data,
-            native: false,
             hardware: false,
             vertex_shading: VertexShading::Automatic,
         })
@@ -877,49 +756,6 @@ fn generic_session_delivers_original_pixels_audio_and_input_on_both_cpu_routes()
     assert_eq!(final_states, vec![homebrew::fixture::CHECKPOINT; 2]);
 }
 
-/// FableOne: The same title through the library's way in: no manifest and no C
-/// compiler, the code recompiled here by droidds-recompiler and kept in a
-/// file. Pixels, sound and input have to come out as they do interpreted.
-#[cfg(feature = "recompiler")]
-#[test]
-fn a_game_recompiled_on_this_machine_plays_like_the_interpreted_one() {
-    let _serial = SERIAL.lock().unwrap();
-    let fixture = Fixture::new(homebrew::fixture::image(), false);
-    let code = fixture.root.join("code.ddsaot");
-    let arch = droidds_recompiler::Arch::host().unwrap();
-    let (image, _) =
-        droidds_recompiler::title::recompile_to(&fixture.input, &code, arch, 2, &|_| {}).unwrap();
-    assert!(image.stats.functions > 0 && image.program_id != 0);
-    let mut final_states = Vec::new();
-    for recompiled in [false, true] {
-        let session = Session::open_game(GameOptions {
-            input: &fixture.input,
-            code: recompiled.then_some(code.as_path()),
-            data_directory: &fixture.data,
-            hardware: false,
-            vertex_shading: VertexShading::Automatic,
-        })
-        .unwrap();
-        final_states.push(original_route(session, recompiled));
-        fixture.preserved();
-    }
-    assert_eq!(final_states, vec![homebrew::fixture::CHECKPOINT; 2]);
-
-    // FableOne: code made from other bytes is turned down before any of it runs
-    let mut other = image.clone();
-    other.code_hash ^= 1;
-    fs::write(&code, other.to_bytes()).unwrap();
-    let refused = Session::open_game(GameOptions {
-        input: &fixture.input,
-        code: Some(&code),
-        data_directory: &fixture.data,
-        hardware: false,
-        vertex_shading: VertexShading::Automatic,
-    });
-    assert_eq!(refused.err().unwrap(), "title_code_image_is_for_other_code");
-    fixture.preserved();
-}
-
 /// CodexAstraUlt: One route of the original title: idle frames, then input.
 /// FableOne: shared between the ways a session can be opened.
 fn original_route(mut session: Session, native: bool) -> u32 {
@@ -1022,16 +858,9 @@ fn generic_native_vulkan_session_matches_original_image_and_audio_oracles() {
 
 #[cfg(feature = "vulkan-tests")]
 fn native_vulkan_oracle(fixture: &Fixture, vertex_shading: VertexShading) {
-    let mut session = Session::open(OpenOptions {
-        manifest_json: &serde_json::to_vec(&fixture.manifest).unwrap(),
-        input: &fixture.input,
-        native_directory: &fixture.native,
-        data_directory: &fixture.data,
-        native: true,
-        hardware: true,
-        vertex_shading,
-    })
-    .unwrap();
+    let mut session = fixture
+        .open_with(&fixture.data, true, true, vertex_shading)
+        .unwrap();
     let input = InputState {
         buttons: PadState::A | PadState::LEFT | PadState::DOWN,
         touch: Some((33, 44)),

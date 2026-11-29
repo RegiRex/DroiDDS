@@ -17,6 +17,21 @@ pub struct Timing {
     pub compilation: Duration,
 }
 
+/// FableOne: What can be said about a title before recompiling it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Info {
+    pub program_id: u64,
+    /// The size of the code that would be recompiled.
+    pub code_bytes: u64,
+}
+
+/// FableOne: Reads a title's file far enough to say what it is, or why it
+/// cannot be used. Encrypted dumps are turned down here.
+pub fn inspect(rom: &Path) -> Result<Info, String> {
+    let title = Title::load(rom).map_err(|error| error.to_string())?;
+    Ok(Info { program_id: title.program_id(), code_bytes: u64::from(title.exheader.text.size) })
+}
+
 /// FableOne: Recompiles the executable of the title in a file. Its modules, which a
 /// title loads wherever it likes while it runs, stay with the interpreter
 /// for now.
@@ -24,7 +39,7 @@ pub fn recompile(
     rom: &Path,
     arch: Arch,
     threads: usize,
-    progress: &(dyn Fn(Progress) + Sync),
+    progress: &(dyn Fn(Progress) -> bool + Sync),
 ) -> Result<(Image, Timing), String> {
     let started = Instant::now();
     let title = Title::load(rom).map_err(|error| error.to_string())?;
@@ -48,7 +63,7 @@ pub fn recompile_to(
     output: &Path,
     arch: Arch,
     threads: usize,
-    progress: &(dyn Fn(Progress) + Sync),
+    progress: &(dyn Fn(Progress) -> bool + Sync),
 ) -> Result<(Image, Timing), String> {
     let (image, timing) = recompile(rom, arch, threads, progress)?;
     let mut partial = output.as_os_str().to_owned();

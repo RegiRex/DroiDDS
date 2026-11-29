@@ -20,6 +20,8 @@ in CI:
 - The game runtime (3DS kernel and services, PICA graphics on Vulkan, audio,
   input, saves) loading that recompiled code and running an authored test
   game with the correct picture, sound and input.
+- The calls the app will make: inspect a ROM, recompile it with progress and
+  cancel, open the game and run it.
 
 What does not exist yet: the Android app with a game library, recompiling on
 the Thor itself, and playable speed. An earlier PC-built prototype ran
@@ -40,8 +42,8 @@ See [the roadmap](docs/ROADMAP.md) for what comes next.
 | [Logs](docs/logs/) | Measurements, one row per build |
 | [Working instructions](CLAUDE.md) | Rules for whoever develops this |
 
-Older documents under `docs/` record the PC-based prototype and its device
-tests. They are history, not instructions.
+The PC-based prototype that came before is gone from the tree. What it
+measured on the Thor is in [docs/logs](docs/logs/prototype-notes.md).
 
 ## Credits and licences
 

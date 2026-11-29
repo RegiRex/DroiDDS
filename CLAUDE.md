@@ -12,15 +12,15 @@ Decided by the owner on 2026-11-28:
 - Recompilation happens **on the Android device**. No PC, no desktop compiler,
   no copy of the game on a computer.
 - Exporting a game as its own home-screen APK is an acceptable **later
-  add-on**, not the product. `docs/APK_BUILD_CONTRACT.md` is kept for that.
+  add-on**, not the product. Nothing is being built for it yet.
 - Whole-game ahead-of-time recompilation before first play is fine. This is
   not a JIT emulator; the owner has a separate emulator project (Claudhar).
 - [Peanuts Native](https://github.com/igawa6/peanuts-native) is the reference
   for how such an app behaves. It is GPL-3.0-or-later: take ideas, never code.
 
 Earlier documents described a PC build pipeline, then a per-game APK builder.
-Both were misreadings. Where an older document disagrees with this file,
-this file is right.
+Both were misreadings and both were removed on 2026-11-28. Their measurements
+and lessons are kept in `docs/logs/`; the originals are in Git at `b65bd82`.
 
 Read `docs/PRODUCT_VISION.md`, `docs/ARCHITECTURE.md` and `docs/ROADMAP.md`
 before planning work. `docs/RECOMPILER.md` explains the on-device recompiler.
@@ -70,10 +70,38 @@ The owner's storage is limited. Nothing accumulates on disk.
 
 ```
 cargo test -p droidds-recompiler
-cargo test -p droidds-title-runtime --features recompiler -- --test-threads=1
 cargo test -p droidds-title-runtime -p droidds-title-player -- --test-threads=1
-python3 -m unittest discover -s tools/tests
+cargo clippy -p droidds-recompiler -p droidds-title-runtime -p droidds-title-player -p droidds-runtime-probe --all-targets --no-deps -- -D warnings
 ```
 
-CI pins Rust 1.95.0. There is no Android SDK on the development PC; Android
-builds run in GitHub Actions.
+Never run `cargo fmt --all`: it reformats the vendored upstream code. Format
+with `cargo fmt -p <crate>` for the four `droidds-*` crates only.
+
+CI (`.github/workflows/ci.yml`) pins Rust 1.95.0 and runs on x86-64 and
+ARM64. There is no Android SDK on the development PC; Android builds run in
+GitHub Actions.
+
+## Finding breakage
+
+Tests and logs first. A test that compares recompiled code with the
+interpreter proves a bug or its absence; an agent reading code only suggests
+one. Widen the random tests before reaching for a review. Keep multi-agent
+runs small, for reading lots of material in parallel, and say what one will
+cost before starting it. The owner pays for the credits.
+
+## Where things are
+
+| Path | What |
+| --- | --- |
+| `crates/droidds-recompiler` | ARM/Thumb to machine code, the image format, loading it |
+| `crates/droidds-title-runtime` | Opens a game from a ROM and an image, runs frames |
+| `crates/droidds-title-player` | The C boundary the app calls: inspect, recompile, open, run |
+| `crates/droidds-runtime-probe` | The authored test games. Not shipped |
+| `vendor/3dsrecomp`, `vendor/zakuro` | Upstream ROM reading/function discovery and the 3DS runtime |
+| `android/title` | The old single-game screen code. Not built by anything; raw material for the app |
+| `android/signing-cert.sha256` | Fingerprint of the permanent signing key |
+| `docs/logs` | Measurements over time |
+
+The app ID is `io.github.regirex.droidds`. The signing key's only recoverable
+copy is `~/Work/droidds-signing/` on the owner's PC: never read it into a
+conversation, never copy it into the checkout.
