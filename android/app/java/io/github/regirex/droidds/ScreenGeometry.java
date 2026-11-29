@@ -1,4 +1,4 @@
-package org.droidds.probe;
+package io.github.regirex.droidds;
 
 /** CodexAstraUlt: Pure letterbox geometry used by drawing and touch mapping, so
  * border/outside behavior can be tested without pretending to run Android. */

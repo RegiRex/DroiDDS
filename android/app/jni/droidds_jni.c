@@ -5,7 +5,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
-#include "title_api.h"
+#include "droidds_api.h"
 
 /* CodexAstraUlt: Per-worker fixed buffers avoid per-slice native allocations and
  * shared mutable pixels. The Rust session itself remains owned by this thread. */
@@ -44,10 +44,92 @@ static jbyteArray title_json(JNIEnv *env, char *owned) {
     return result;
 }
 
+/* FableOne: A Java string as a path for the native side, or NULL with an
+ * exception pending. Release with (*env)->ReleaseStringUTFChars. */
+static const char *path_chars(JNIEnv *env, jstring value, const char *missing) {
+    if (value == NULL) {
+        title_error(env, missing);
+        return NULL;
+    }
+    return (*env)->GetStringUTFChars(env, value, NULL);
+}
+
+/* FableOne: Says what a game file is, or why it cannot be used. */
 JNIEXPORT jbyteArray JNICALL
-Java_org_droidds_probe_TitleNative_open(JNIEnv *env, jclass owner,
-    jbyteArray manifest, jstring input, jstring libraries, jstring runtime,
-    jboolean native_mode, jint vertex_policy, jlongArray opening_token) {
+Java_io_github_regirex_droidds_Native_inspect(JNIEnv *env, jclass owner, jstring input) {
+    (void)owner;
+    const char *input_path = path_chars(env, input, "A game file is required");
+    if (input_path == NULL) return NULL;
+    char *owned = droidds_game_inspect(input_path);
+    (*env)->ReleaseStringUTFChars(env, input, input_path);
+    return title_json(env, owned);
+}
+
+/* FableOne: The progress of one recompile, shared between the thread doing
+ * it and the one showing it. */
+JNIEXPORT jlong JNICALL
+Java_io_github_regirex_droidds_Native_progressNew(JNIEnv *env, jclass owner) {
+    (void)owner;
+    DdsRecompileProgress *progress = calloc(1U, sizeof(DdsRecompileProgress));
+    if (progress == NULL) title_error(env, "Cannot allocate recompile progress");
+    return (jlong)(intptr_t)progress;
+}
+
+JNIEXPORT void JNICALL
+Java_io_github_regirex_droidds_Native_progressRead(JNIEnv *env, jclass owner, jlong handle, jintArray values) {
+    (void)owner;
+    DdsRecompileProgress *progress = (DdsRecompileProgress *)(intptr_t)handle;
+    if (progress == NULL || values == NULL || (*env)->GetArrayLength(env, values) != 2) {
+        title_error(env, "Invalid recompile progress");
+        return;
+    }
+    const jint read[2] = {(jint)__atomic_load_n(&progress->done, __ATOMIC_RELAXED),
+        (jint)__atomic_load_n(&progress->total, __ATOMIC_RELAXED)};
+    (*env)->SetIntArrayRegion(env, values, 0, 2, read);
+}
+
+JNIEXPORT void JNICALL
+Java_io_github_regirex_droidds_Native_progressCancel(JNIEnv *env, jclass owner, jlong handle) {
+    (void)env; (void)owner;
+    DdsRecompileProgress *progress = (DdsRecompileProgress *)(intptr_t)handle;
+    if (progress != NULL) __atomic_store_n(&progress->cancel, 1U, __ATOMIC_RELAXED);
+}
+
+JNIEXPORT void JNICALL
+Java_io_github_regirex_droidds_Native_progressFree(JNIEnv *env, jclass owner, jlong handle) {
+    (void)env; (void)owner;
+    free((DdsRecompileProgress *)(intptr_t)handle);
+}
+
+/* FableOne: Recompiles a game's code into output. This is the long call. */
+JNIEXPORT jbyteArray JNICALL
+Java_io_github_regirex_droidds_Native_recompile(JNIEnv *env, jclass owner,
+    jstring input, jstring output, jint threads, jlong handle) {
+    (void)owner;
+    if (threads < 1 || threads > 64) {
+        title_error(env, "Unsupported recompile thread count");
+        return NULL;
+    }
+    const char *input_path = path_chars(env, input, "A game file is required");
+    if (input_path == NULL) return NULL;
+    const char *output_path = path_chars(env, output, "A place for the recompiled code is required");
+    if (output_path == NULL) {
+        (*env)->ReleaseStringUTFChars(env, input, input_path);
+        return NULL;
+    }
+    char *owned = droidds_game_recompile(input_path, output_path, (uint32_t)threads,
+        (const DdsRecompileProgress *)(intptr_t)handle);
+    (*env)->ReleaseStringUTFChars(env, output, output_path);
+    (*env)->ReleaseStringUTFChars(env, input, input_path);
+    return title_json(env, owned);
+}
+
+/* FableOne: Opens a game on the calling thread: its file, the code
+ * recompiled for it (null for the interpreter) and its save folder. This
+ * replaces the open that took a packaged manifest and a library folder. */
+JNIEXPORT jbyteArray JNICALL
+Java_io_github_regirex_droidds_Native_open(JNIEnv *env, jclass owner,
+    jstring input, jstring code, jstring saves, jint vertex_policy, jlongArray opening_token) {
     (void)owner;
     if (opening_token == NULL || (*env)->GetArrayLength(env, opening_token) != 1) {
         title_error(env, "Title open requires a token output");
@@ -56,62 +138,37 @@ Java_org_droidds_probe_TitleNative_open(JNIEnv *env, jclass owner,
     const jlong zero = 0;
     (*env)->SetLongArrayRegion(env, opening_token, 0, 1, &zero);
     if ((*env)->ExceptionCheck(env)) return NULL;
-    /* CodexAstraUlt: Reject a malformed selector before allocation or native
-     * admission, retaining a zero ownership token on every early return. */
     if (vertex_policy < 0 || vertex_policy > 2) {
         title_error(env, "Unsupported vertex shader selection");
         return NULL;
     }
-    if (manifest == NULL || input == NULL || libraries == NULL || runtime == NULL) {
-        title_error(env, "Title manifest and runtime paths are required");
-        return NULL;
-    }
-    const jsize length = (*env)->GetArrayLength(env, manifest);
-    if (length <= 0 || (uint32_t)length > DDS_TITLE_MANIFEST_BYTES) {
-        title_error(env, "Title manifest exceeds its bound");
-        return NULL;
-    }
-    /* CodexAstraUlt: Admission can hash a large input. Copy this bounded asset
-     * before calling Rust instead of pinning a Java array through that work. */
-    uint8_t *manifest_copy = malloc((size_t)length);
-    if (manifest_copy == NULL) {
-        title_error(env, "Cannot allocate title manifest transfer");
-        return NULL;
-    }
-    (*env)->GetByteArrayRegion(env, manifest, 0, length, (jbyte *)manifest_copy);
-    if ((*env)->ExceptionCheck(env)) { free(manifest_copy); return NULL; }
-    const char *input_path = (*env)->GetStringUTFChars(env, input, NULL);
-    if (input_path == NULL) { free(manifest_copy); return NULL; }
-    const char *library_path = (*env)->GetStringUTFChars(env, libraries, NULL);
-    if (library_path == NULL) {
+    const char *input_path = path_chars(env, input, "A game file is required");
+    if (input_path == NULL) return NULL;
+    const char *saves_path = path_chars(env, saves, "A save folder is required");
+    if (saves_path == NULL) {
         (*env)->ReleaseStringUTFChars(env, input, input_path);
-        free(manifest_copy);
         return NULL;
     }
-    const char *runtime_path = (*env)->GetStringUTFChars(env, runtime, NULL);
-    if (runtime_path == NULL) {
-        (*env)->ReleaseStringUTFChars(env, libraries, library_path);
-        (*env)->ReleaseStringUTFChars(env, input, input_path);
-        free(manifest_copy);
-        return NULL;
+    const char *code_path = NULL;
+    if (code != NULL) {
+        code_path = (*env)->GetStringUTFChars(env, code, NULL);
+        if (code_path == NULL) {
+            (*env)->ReleaseStringUTFChars(env, saves, saves_path);
+            (*env)->ReleaseStringUTFChars(env, input, input_path);
+            return NULL;
+        }
     }
-    /* CodexAstraUlt: Vulkan remains required for every Android selection. The
-     * stable C ABI uses 1=automatic, 2=CPU vertices, 3=GPU vertices; guest CPU
-     * execution is independent and no process-wide renderer state is changed. */
     uint64_t opened_token = 0;
-    char *owned = droidds_title_open(manifest_copy, (size_t)length, input_path,
-        library_path, runtime_path, native_mode ? 1U : 0U, (uint32_t)vertex_policy + 1U, &opened_token);
-    (*env)->ReleaseStringUTFChars(env, runtime, runtime_path);
-    (*env)->ReleaseStringUTFChars(env, libraries, library_path);
+    char *owned = droidds_game_open(input_path, code_path, saves_path,
+        (uint32_t)vertex_policy + 1U, &opened_token);
+    if (code_path != NULL) (*env)->ReleaseStringUTFChars(env, code, code_path);
+    (*env)->ReleaseStringUTFChars(env, saves, saves_path);
     (*env)->ReleaseStringUTFChars(env, input, input_path);
-    free(manifest_copy);
     jbyteArray result = title_json(env, owned);
     if (result != NULL && !(*env)->ExceptionCheck(env)) {
         const jlong token = (jlong)opened_token;
         (*env)->SetLongArrayRegion(env, opening_token, 0, 1, &token);
     }
-    /* CodexAstraUlt: JNI owns a new session until both outputs transfer. Revoke
-     * a partially written token while retaining the original Java exception. */
     if (result == NULL || (*env)->ExceptionCheck(env)) {
         if (opened_token != 0) (void)droidds_title_close(opened_token);
         jthrowable pending = (*env)->ExceptionOccurred(env);
@@ -141,7 +198,7 @@ static void pack_argb(jint *pixels, size_t count) {
 }
 
 JNIEXPORT jint JNICALL
-Java_org_droidds_probe_TitleNative_slice(JNIEnv *env, jclass owner,
+Java_io_github_regirex_droidds_Native_slice(JNIEnv *env, jclass owner,
     jlong token, jint buttons, jfloat circle_x, jfloat circle_y,
     jfloat c_stick_x, jfloat c_stick_y, jint x, jint y, jboolean touched,
     jintArray top, jintArray bottom, jshortArray audio, jlongArray values) {
@@ -191,7 +248,7 @@ Java_org_droidds_probe_TitleNative_slice(JNIEnv *env, jclass owner,
 }
 
 JNIEXPORT void JNICALL
-Java_org_droidds_probe_TitleNative_pause(JNIEnv *env, jclass owner, jlong token, jboolean paused) {
+Java_io_github_regirex_droidds_Native_pause(JNIEnv *env, jclass owner, jlong token, jboolean paused) {
     (void)owner;
     if (token <= 0 || (paused ? droidds_title_pause((uint64_t)token)
                               : droidds_title_resume((uint64_t)token)) != 0) {
@@ -200,7 +257,7 @@ Java_org_droidds_probe_TitleNative_pause(JNIEnv *env, jclass owner, jlong token,
 }
 
 JNIEXPORT jbyteArray JNICALL
-Java_org_droidds_probe_TitleNative_report(JNIEnv *env, jclass owner, jlong token) {
+Java_io_github_regirex_droidds_Native_report(JNIEnv *env, jclass owner, jlong token) {
     (void)owner;
     if (token <= 0) {
         title_error(env, "Title token is invalid");
@@ -210,7 +267,7 @@ Java_org_droidds_probe_TitleNative_report(JNIEnv *env, jclass owner, jlong token
 }
 
 JNIEXPORT void JNICALL
-Java_org_droidds_probe_TitleNative_close(JNIEnv *env, jclass owner, jlong token) {
+Java_io_github_regirex_droidds_Native_close(JNIEnv *env, jclass owner, jlong token) {
     (void)owner;
     if (token > 0 && droidds_title_close((uint64_t)token) != 0) {
         title_error(env, "Title close used a stale token or wrong worker");

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- FableOne: One app with a library of games. It reads games where the owner
+     keeps them, which needs access to all files; it asks for nothing else and
+     never uses the network. The build sets the version. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="io.github.regirex.droidds" android:versionCode="1" android:versionName="dev">
+    <uses-sdk android:minSdkVersion="30" android:targetSdkVersion="35" />
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
+    <application android:label="DroiDDS" android:icon="@drawable/icon" android:allowBackup="false"
+        android:extractNativeLibs="true" android:isGame="true" android:supportsRtl="true"
+        android:theme="@android:style/Theme.Material.NoActionBar">
+        <activity android:name=".LibraryActivity" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <activity android:name=".BrowseActivity" android:exported="false" />
+        <!-- CodexAstraUlt: Lifecycle events are not new guest sessions. -->
+        <activity android:name=".GameActivity" android:exported="false" android:launchMode="singleTop"
+            android:enableOnBackInvokedCallback="false" />
+    </application>
+</manifest>

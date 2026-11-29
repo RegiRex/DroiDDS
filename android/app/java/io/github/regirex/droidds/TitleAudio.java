@@ -1,4 +1,4 @@
-package org.droidds.probe;
+package io.github.regirex.droidds;
 
 import android.media.AudioAttributes;
 import android.media.AudioFormat;

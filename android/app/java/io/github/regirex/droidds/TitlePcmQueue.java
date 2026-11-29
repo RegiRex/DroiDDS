@@ -1,4 +1,4 @@
-package org.droidds.probe;
+package io.github.regirex.droidds;
 
 /** CodexAstraUlt: A fixed stereo queue retains actual resampled guest PCM.
  * Drain old samples before accepting a new chunk to reclaim available platform

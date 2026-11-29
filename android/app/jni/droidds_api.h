@@ -1,8 +1,11 @@
-#ifndef DROIDDS_TITLE_API_H
-#define DROIDDS_TITLE_API_H
+#ifndef DROIDDS_API_H
+#define DROIDDS_API_H
 
 /* CodexAstraUlt: Persistent generic-title ABI. A token names one generation on
- * its creating worker, never a raw pointer. Every operation uses that worker. */
+ * its creating worker, never a raw pointer. Every operation uses that worker.
+ * FableOne: What crates/droidds-title-player exports, as C. Opening a game
+ * takes its file and the code recompiled for it on this device; the manifest
+ * and installed-library form is gone. */
 #include <stddef.h>
 #include <stdint.h>
 
@@ -10,7 +13,6 @@
 #define DDS_TITLE_BOTTOM_BYTES (320U * 240U * 4U)
 #define DDS_TITLE_PCM_FRAMES 4096U
 #define DDS_TITLE_METRICS 5U
-#define DDS_TITLE_MANIFEST_BYTES (1024U * 1024U)
 #define DDS_TITLE_READY_TOP 1U
 #define DDS_TITLE_READY_BOTTOM 2U
 
@@ -32,15 +34,25 @@ typedef struct DdsTitleMetrics {
     uint64_t ready_mask;
 } DdsTitleMetrics;
 
-/* CodexAstraUlt: Open consumes no caller buffer. It writes zero before work and
- * a unique token only after installation; the caller closes that token if JSON
- * transfer fails. Native is boolean; hardware is one DDS_TITLE_RENDERER_* value.
- * Values outside 0..3 reject without acquiring a token. Free returned UTF-8
- * JSON with droidds_title_free exactly once. Paths select input, installer
- * libraries and durable runtime storage; this API never clears the latter. */
-char *droidds_title_open(const uint8_t *manifest, size_t manifest_bytes,
-    const char *input, const char *native_directory, const char *data_directory,
-    uint32_t native_mode, uint32_t hardware, uint64_t *opened_token);
+/* FableOne: How a recompile is going. The worker writes done and total; the
+ * other side reads them and sets cancel to stop the work. Each field is
+ * read and written atomically on both sides. */
+typedef struct DdsRecompileProgress {
+    uint32_t done;
+    uint32_t total;
+    uint32_t cancel;
+} DdsRecompileProgress;
+
+/* FableOne: Every char * result is owned UTF-8 JSON, freed exactly once with
+ * droidds_title_free. Paths are absolute. */
+char *droidds_game_inspect(const char *input);
+char *droidds_game_recompile(const char *input, const char *output, uint32_t threads,
+    const DdsRecompileProgress *progress);
+/* FableOne: code may be null, which runs everything in the interpreter.
+ * hardware is one DDS_TITLE_RENDERER value. The token is zero unless the
+ * open succeeded. */
+char *droidds_game_open(const char *input, const char *code, const char *data_directory,
+    uint32_t hardware, uint64_t *opened_token);
 char *droidds_title_report(uint64_t token);
 void droidds_title_free(char *report);
 int32_t droidds_title_pause(uint64_t token);

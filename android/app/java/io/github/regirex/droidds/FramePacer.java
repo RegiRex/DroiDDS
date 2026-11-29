@@ -1,4 +1,4 @@
-package org.droidds.probe;
+package io.github.regirex.droidds;
 
 /** CodexAstraUlt: Anchor guest frames to monotonic deadlines so executor wake
  * latency does not accumulate into slower emulation and audio starvation.

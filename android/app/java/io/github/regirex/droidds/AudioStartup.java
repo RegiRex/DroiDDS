@@ -1,4 +1,4 @@
-package org.droidds.probe;
+package io.github.regirex.droidds;
 
 /** CodexAstraUlt: Start playback only after actual guest PCM has been accepted
  * by the platform queue. Generated, rejected or merely converted samples cannot

@@ -1,4 +1,4 @@
-package org.droidds.probe;
+package io.github.regirex.droidds;
 
 /** CodexAstraUlt: Immutable launch choices bind the visible selector, native
  * open and report to the same session; a recreated view cannot change them. */

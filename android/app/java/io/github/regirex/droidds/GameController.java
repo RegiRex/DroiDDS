@@ -1,11 +1,9 @@
-package org.droidds.probe;
+package io.github.regirex.droidds;
 
 import android.content.Context;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
-import android.content.res.AssetFileDescriptor;
 import android.net.Uri;
-import android.os.CancellationSignal;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
@@ -20,7 +18,10 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.lang.ref.WeakReference;
 import java.nio.charset.StandardCharsets;
-import java.util.concurrent.CancellationException;
+import java.nio.file.Files;
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.Locale;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
@@ -30,31 +31,25 @@ import java.util.concurrent.atomic.AtomicLong;
 /** CodexAstraUlt: Import, native ownership and audio run off the UI thread.
  * Activity replacement reattaches to the same controller; private saves and
  * imports survive stop, error and process restart without automatic deletion. */
-final class TitleController {
+final class GameController {
     interface Observer {
         void state(Snapshot snapshot);
         void reset();
         void pixels(int[] top, int[] bottom, int mask, long sequence);
     }
+    /** FableOne: What the game screen shows about the session. */
     static final class Snapshot {
         final String message;
-        final boolean busy, running, importing, paused, canImport, canPlay, canExport, included;
-        // CodexAstraUlt: Publish the immutable admitted choice so recreated
-        // widgets cannot imply a different renderer for the active session.
-        final TitleLaunchOptions options;
-        Snapshot(String message, boolean busy, boolean running, boolean importing,
-                boolean paused, boolean canImport, boolean canPlay, boolean canExport, boolean included,
-                TitleLaunchOptions options) {
+        final boolean busy, running, paused, canExport;
+        Snapshot(String message, boolean busy, boolean running, boolean paused, boolean canExport) {
             this.message = message; this.busy = busy; this.running = running;
-            this.importing = importing; this.paused = paused; this.canImport = canImport; this.canPlay = canPlay;
-            this.canExport = canExport; this.included = included;
-            this.options = options;
+            this.paused = paused; this.canExport = canExport;
         }
     }
     private static final long FRAME_NANOS = Math.round(4_481_136.0 / 268_111_856.0 * 1_000_000_000.0);
-    private static TitleController instance;
+    private static GameController instance;
     private final Context application;
-    private final File privateRoot, imports, runtime, reportFile;
+    private final File privateRoot, reportFile;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ScheduledExecutorService worker = Executors.newSingleThreadScheduledExecutor(
             task -> new Thread(task, "droidds-title"));
@@ -70,21 +65,13 @@ final class TitleController {
     private final Object presentationLock = new Object();
     private WeakReference<Observer> observer = new WeakReference<>(null);
     // CodexAstraUlt: These UI fields change only on Android's main thread.
-    private String message = "Preparing…";
-    private boolean busy = true, running, importing, included, configured;
+    private String message = "Ready.";
+    private boolean busy, running;
     // CodexAstraUlt: UI publication retains the choices latched before open;
     // immutable references pass to the worker without mutable cross-thread state.
-    private TitleLaunchOptions launchOptions = new TitleLaunchOptions(true, TitleLaunchOptions.AUTOMATIC);
-    private File imported;
-    private byte[] manifest;
-    private long expectedBytes;
-    private String expectedHash;
+    // FableOne: the game the session is for, as the library handed it over
+    private String programId = "", label = "";
     private volatile boolean foreground, userPaused, stopRequested;
-    private volatile int importPercent;
-    private volatile AtomicBoolean importCancel;
-    private volatile CancellationSignal importSignal;
-    private volatile InputStream importStream;
-    // CodexAstraUlt: Only the native worker accesses the following session data.
     private long token, frames, slices, cycles, presented, nextStatus, inputOverflowStart;
     private int pendingPlanes, cachedPlanes;
     private boolean paused = true, closing, frameInProgress;
@@ -101,18 +88,17 @@ final class TitleController {
     private final short[] pcm = new short[8192];
     private final long[] metrics = new long[5];
 
-    private TitleController(Context context) throws IOException {
+    private GameController(Context context) throws IOException, JSONException {
         application = context.getApplicationContext();
         // CodexAstraUlt: Android may expose its own private directory through a
         // platform symlink; resolve that trusted root before checking children.
         privateRoot = application.getFilesDir().getCanonicalFile();
-        imports = new File(privateRoot, "imports"); runtime = new File(privateRoot, "runtime");
-        reportFile = new File(privateRoot, "latest-title-report.json");
-        worker.execute(this::configure);
+        reportFile = new File(privateRoot, "latest-report.json");
+        appIdentity = installedAppIdentity();
     }
 
-    static synchronized TitleController get(Context context) throws IOException {
-        if (instance == null) instance = new TitleController(context);
+    static synchronized GameController get(Context context) throws IOException, JSONException {
+        if (instance == null) instance = new GameController(context);
         return instance;
     }
 
@@ -129,57 +115,10 @@ final class TitleController {
     }
 
     private static JSONObject json(byte[] bytes) throws JSONException {
-        if (bytes == null || bytes.length == 0 || bytes.length > TitleImport.REPORT_LIMIT) {
+        if (bytes == null || bytes.length == 0 || bytes.length > Storage.REPORT_LIMIT) {
             throw new JSONException("Missing or oversized native report");
         }
         return new JSONObject(new String(bytes, StandardCharsets.UTF_8));
-    }
-
-    private void configure() {
-        try {
-            appIdentity = installedAppIdentity();
-            final byte[] loaded;
-            try (InputStream source = application.getAssets().open("title-manifest.json")) {
-                loaded = read(source, 1024 * 1024);
-            }
-            JSONObject value = new JSONObject(new String(loaded, StandardCharsets.UTF_8));
-            if (!"droidds_android_title".equals(value.getString("kind")) || value.getInt("schema_version") != 1) {
-                throw new IOException("Unsupported packaged title manifest");
-            }
-            String program = value.getString("program_id");
-            if (!program.matches("[0-9a-f]{16}")
-                    || !application.getPackageName().equals("org.droidds.title.t" + program)) {
-                throw new IOException("Package does not match its title identity");
-            }
-            JSONObject expected = value.getJSONObject("input");
-            Object length = expected.get("bytes");
-            if (!(length instanceof Long) && !(length instanceof Integer)) throw new IOException("Invalid input length");
-            final long bytes = ((Number)length).longValue();
-            final String hash = expected.getString("sha256");
-            TitleImport.identity(bytes, hash);
-            TitleImport.directory(imports); TitleImport.directory(runtime);
-            File candidate = TitleImport.destination(imports, hash);
-            final File existing = TitleImport.verify(candidate, bytes, hash, () -> false) ? candidate : null;
-            boolean hasIncluded = false;
-            for (String asset : application.getAssets().list("")) {
-                if ("original-title.cxi".equals(asset)) hasIncluded = true;
-            }
-            final boolean includedAsset = hasIncluded;
-            main.post(() -> {
-                manifest = loaded; expectedBytes = bytes; expectedHash = hash;
-                imported = existing; configured = true; included = includedAsset; busy = false;
-                message = existing == null ? "Import the game file for this build." : "Ready to play.";
-                notifyObserver();
-            });
-        } catch (Exception failure) {
-            try {
-                TitleImport.report(reportFile, new JSONObject().put("schema_version", 1)
-                        .put("kind", "droidds_android_title_session").put("status", "failed")
-                        .put("stage", "configuration").put("error", safeMessage(failure))
-                        .toString().getBytes(StandardCharsets.UTF_8));
-            } catch (Exception unavailable) { /* CodexAstraUlt: Preserve the original preparation failure. */ }
-            main.post(() -> { busy = false; message = "This build could not prepare its game storage."; notifyObserver(); });
-        }
     }
 
     void observe(Observer target) {
@@ -194,82 +133,29 @@ final class TitleController {
     void removeObserver(Observer target) { if (observer.get() == target) observer.clear(); }
     private void notifyObserver() {
         Observer target = observer.get();
-        if (target != null) target.state(new Snapshot(message, busy, running, importing, userPaused,
-                configured && !busy, configured && imported != null && !busy, reportFile.isFile() && !busy, included,
-                launchOptions));
+        if (target != null) target.state(new Snapshot(message, busy, running, userPaused, reportFile.isFile() && !busy));
     }
 
     // CodexAstraUlt: Both included original fixtures and picker documents use
     // the exact same private-copy transaction; asset origin grants no bypass.
-    void importGame(Uri uri, boolean useIncluded) {
-        if (!configured || busy || (useIncluded && !included) || (!useIncluded && uri == null)) return;
-        final long id = generation.incrementAndGet();
-        busy = true; importing = true; message = "Importing game…"; notifyObserver();
-        final AtomicBoolean cancel = new AtomicBoolean();
-        final CancellationSignal signal = new CancellationSignal();
-        importCancel = cancel; importSignal = signal;
-        worker.execute(() -> {
-            File result = null;
-            String outcome;
-            try {
-                InputStream opened;
-                if (useIncluded) opened = application.getAssets().open("original-title.cxi");
-                else {
-                    AssetFileDescriptor descriptor = application.getContentResolver().openAssetFileDescriptor(uri, "r", signal);
-                    if (descriptor == null) throw new IOException("Document could not open");
-                    try { opened = descriptor.createInputStream(); }
-                    catch (IOException failure) { descriptor.close(); throw failure; }
-                }
-                importStream = opened;
-                try (InputStream source = opened) {
-                    result = TitleImport.copy(source, imports, expectedBytes, expectedHash, cancel::get, (done, total) -> {
-                        importPercent = (int)(done * 100 / total);
-                        if (progressPending.compareAndSet(false, true)) main.post(() -> {
-                            try {
-                                if (generation.get() == id && importing) { message = "Importing game… " + importPercent + "%"; notifyObserver(); }
-                            } finally { progressPending.set(false); }
-                        });
-                    });
-                }
-                outcome = "Ready to play.";
-            } catch (CancellationException failure) { outcome = "Import cancelled.";
-            } catch (Exception failure) { outcome = cancel.get() ? "Import cancelled." : "Import failed: " + safeMessage(failure);
-            } finally { importStream = null; importCancel = null; importSignal = null; }
-            final File copied = result; final String text = outcome;
-            main.post(() -> {
-                if (generation.get() != id) return;
-                if (copied != null) imported = copied;
-                busy = false; importing = false; message = text; notifyObserver();
-            });
-        });
-    }
+    boolean running() { return running; }
 
-    void cancelImport() {
-        AtomicBoolean cancel = importCancel;
-        if (cancel == null || !cancel.compareAndSet(false, true)) return;
-        message = "Cancelling import…"; notifyObserver();
-        final CancellationSignal signal = importSignal;
-        final InputStream source = importStream;
-        // CodexAstraUlt: Provider cancellation/close can block; one helper for
-        // this explicitly cancelled transaction keeps Android's UI responsive.
-        new Thread(() -> {
-            if (signal != null) signal.cancel();
-            if (source != null) try { source.close(); } catch (IOException ignored) { }
-        }, "droidds-import-cancel").start();
-    }
-
-    void start(boolean useNative, int vertexPolicy) {
-        if (!configured || imported == null || busy) return;
-        // CodexAstraUlt: Reject invalid requests before session state changes;
-        // the immutable choice is used by UI, native open and final diagnostics.
+    /** FableOne: Starts a game from the library: its file where the owner
+     * keeps it, the code recompiled for it (null runs the interpreter), and
+     * its own save folder. */
+    void start(String romPath, String codePath, String gameProgramId, String gameLabel, int vertexPolicy) {
+        if (busy || running) return;
         final TitleLaunchOptions options;
-        try { options = new TitleLaunchOptions(useNative, vertexPolicy); }
-        catch (IllegalArgumentException failure) {
-            message = "Choose a supported vertex shader setting."; notifyObserver(); return;
+        final String savesPath;
+        try {
+            options = new TitleLaunchOptions(codePath != null, vertexPolicy);
+            savesPath = Storage.saves(application, gameProgramId).getPath();
+        } catch (IllegalArgumentException | IOException failure) {
+            message = "This game could not be started: " + safeMessage(failure); notifyObserver(); return;
         }
-        launchOptions = options;
+        programId = gameProgramId; label = gameLabel;
         final long id = generation.incrementAndGet();
-        final String inputPath = imported.getAbsolutePath();
+        final String inputPath = romPath;
         busy = true; running = true; userPaused = false; stopRequested = false;
         timing.reset(foreground);
         // CodexAstraUlt: Retire the preceding session's visible image before
@@ -290,10 +176,8 @@ final class TitleController {
             final long[] opening = new long[1];
             try {
                 writeReport("starting", null, null);
-                TitleNative.load();
-                JSONObject opened = json(TitleNative.open(manifest, inputPath,
-                        new File(application.getApplicationInfo().nativeLibraryDir).getCanonicalPath(),
-                        runtime.getAbsolutePath(), options.nativeMode, options.vertexPolicy, opening));
+                Native.load();
+                JSONObject opened = json(Native.open(inputPath, codePath, savesPath, options.vertexPolicy, opening));
                 token = opening[0];
                 if (!"opened".equals(opened.optString("status")) || token <= 0 || token != opened.getLong("token")) {
                     throw new IOException(opened.optString("error", "Game did not open"));
@@ -301,7 +185,7 @@ final class TitleController {
                 double rate = opened.getDouble("sample_rate");
                 if (!Double.isFinite(rate) || rate < 32000 || rate > 33000) throw new IOException("Unsupported game audio rate");
                 audio = new TitleAudio(rate);
-                TitleNative.pause(token, true);
+                Native.pause(token, true);
                 if (stopRequested) finish(id, "stopped", null);
                 else updateLifecycle(id);
             } catch (Exception | LinkageError failure) {
@@ -336,11 +220,11 @@ final class TitleController {
             if ((shouldPause || boundary) && !paused) {
                 timing.running(false, SystemClock.elapsedRealtimeNanos());
                 loop.pause();
-                TitleNative.pause(token, true); paused = true; frameInProgress = false;
+                Native.pause(token, true); paused = true; frameInProgress = false;
                 if (audio != null) audio.pause();
             }
             if (!shouldPause && paused) {
-                TitleNative.pause(token, false); paused = false;
+                Native.pause(token, false); paused = false;
                 currentInput = new TitleInput.Sample(0, 0, 0, false, 0, 0, 0, 0);
                 audio.start(); pacer.resume(SystemClock.elapsedRealtimeNanos()); frameInProgress = false;
                 timing.running(true, SystemClock.elapsedRealtimeNanos());
@@ -374,7 +258,7 @@ final class TitleController {
             long nativeStarted = SystemClock.elapsedRealtimeNanos();
             final int result;
             try {
-                result = TitleNative.slice(token, currentInput.buttons, currentInput.circleX, currentInput.circleY,
+                result = Native.slice(token, currentInput.buttons, currentInput.circleX, currentInput.circleY,
                         currentInput.cStickX, currentInput.cStickY, currentInput.x, currentInput.y, currentInput.touched,
                         top, bottom, pcm, metrics);
             } finally { timing.nativeCall(nativeStarted, SystemClock.elapsedRealtimeNanos()); }
@@ -404,7 +288,11 @@ final class TitleController {
             if (metrics[3] != 0) { finish(id, "guest_exited", null); return; }
             if (stopRequested) { finish(id, "stopped", null); return; }
             long now = SystemClock.elapsedRealtime();
-            if (now >= nextStatus) { nextStatus = now + 1000; postMessage(id, frames == 0 ? "Starting game…" : "Running."); }
+            if (now >= nextStatus) {
+                nextStatus = now + 1000;
+                String pace = speedText();
+                postMessage(id, frames == 0 ? "Starting game…" : pace.isEmpty() ? "Running." : "Running at " + pace + "% speed.");
+            }
             if (active) {
                 final long nextQueuedAt = SystemClock.elapsedRealtimeNanos();
                 final long nextDelay = delay;
@@ -415,7 +303,7 @@ final class TitleController {
                 // slice. Force that missed pause boundary before consulting the
                 // latest foreground state, so the work loop cannot become idle.
                 timing.running(false, SystemClock.elapsedRealtimeNanos());
-                loop.pause(); TitleNative.pause(token, true); paused = true; frameInProgress = false;
+                loop.pause(); Native.pause(token, true); paused = true; frameInProgress = false;
                 audio.pause(); updateLifecycle(id);
             }
         } catch (Exception | LinkageError failure) { finish(id, "failed", safeMessage(failure)); }
@@ -465,11 +353,11 @@ final class TitleController {
         try { if (audio != null) audio.pause(); }
         catch (RuntimeException failure) { outcome = "failed"; if (error == null) error = safeMessage(failure); }
         JSONObject nativeReport = null;
-        try { if (token != 0) nativeReport = json(TitleNative.report(token)); }
+        try { if (token != 0) nativeReport = json(Native.report(token)); }
         catch (Exception | LinkageError failure) { outcome = "failed"; if (error == null) error = safeMessage(failure); }
         finally {
             if (token != 0) {
-                try { TitleNative.close(token); }
+                try { Native.close(token); }
                 catch (Exception | LinkageError failure) { outcome = "failed"; if (error == null) error = safeMessage(failure); }
                 token = 0;
             }
@@ -477,9 +365,12 @@ final class TitleController {
         boolean saved = true;
         try { writeReport(outcome, error, nativeReport); }
         catch (Exception failure) { saved = false; }
+        final String pace = speedText();
+        logSession(outcome, error, pace);
         final String state = !saved ? "Game stopped; its report could not be saved."
-                : "failed".equals(outcome) ? "Game stopped with an error. Save the report for details."
-                : "guest_exited".equals(outcome) ? "Game closed." : "Stopped.";
+                : "failed".equals(outcome) ? "Game stopped with an error: " + (error == null ? "unknown" : error)
+                : ("guest_exited".equals(outcome) ? "Game closed." : "Stopped.")
+                        + (pace.isEmpty() ? "" : " It ran at " + pace + "% of full speed.");
         main.post(() -> { if (generation.get() == id) { running = false; busy = false; message = state; notifyObserver(); } });
     }
 
@@ -490,19 +381,51 @@ final class TitleController {
                 .put("status", outcome).put("route", sessionOptions.nativeMode ? "native" : "interpreter")
                 .put("vertex_shading_policy", sessionOptions.vertexPolicyName())
                 .put("app", appIdentity == null ? JSONObject.NULL : appIdentity)
-                .put("input_sha256", expectedHash).put("slices", slices).put("frames", frames).put("cycles", cycles)
+                .put("program_id", programId).put("game", label).put("slices", slices).put("frames", frames).put("cycles", cycles)
                 .put("presentation", "android-canvas-readback").put("image_deliveries", presented)
                 .put("input_queue_overflows", Math.max(0, input.overflows() - inputOverflowStart))
                 .put("error", error == null ? JSONObject.NULL : error)
                 .put("runtime", nativeReport == null ? JSONObject.NULL : nativeReport)
                 .put("audio", audio == null ? JSONObject.NULL : audio.report())
                 .put("timing", timingReport());
-        TitleImport.report(reportFile, report.toString().getBytes(StandardCharsets.UTF_8));
+        Storage.report(reportFile, report.toString().getBytes(StandardCharsets.UTF_8));
     }
 
     // CodexAstraUlt: Self-package metadata adds no APK hashing or certificate
     // scan. A query failure stays explicit in reports without preventing a game
     // from opening; exact APK hash/signer remain in the local build record.
+    /** FableOne: How fast the guest has run against a real 3DS, as a
+     * percentage: guest cycles over 268,111,856 per second the worker ran. */
+    private String speedText() {
+        double seconds = timing.snapshot(SystemClock.elapsedRealtimeNanos()).workerWall / 1e9;
+        return seconds < 0.5 ? "" : String.format(Locale.ROOT, "%.2f", 100.0 * cycles / (268_111_856.0 * seconds));
+    }
+
+    /** FableOne: One row per session in the shared log folder, and a copy of
+     * the full report beside it, so runs can be compared without a cable.
+     * Each game keeps only its latest full report. */
+    private void logSession(String outcome, String error, String pace) {
+        try {
+            double seconds = timing.snapshot(SystemClock.elapsedRealtimeNanos()).workerWall / 1e9;
+            String version = appIdentity == null ? "" : appIdentity.optString("version_name", "");
+            long underruns = audio == null ? 0 : audio.report().optLong("underruns", 0);
+            Storage.logRow("sessions.csv",
+                    "date,app_version,program_id,game,cpu_route,vertex_shading,status,frames,cycles,"
+                            + "worker_wall_s,emulated_speed_percent,audio_underruns,error",
+                    String.join(",", new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.ROOT).format(new Date()),
+                            Storage.cell(version), programId, Storage.cell(label),
+                            sessionOptions.nativeMode ? "native" : "interpreter", sessionOptions.vertexPolicyName(),
+                            outcome, Long.toString(frames), Long.toString(cycles),
+                            String.format(Locale.ROOT, "%.3f", seconds), pace, Long.toString(underruns),
+                            Storage.cell(error == null ? "" : error)));
+            File folder = Storage.logs();
+            if (folder != null && reportFile.isFile() && programId.matches("[0-9a-f]{16}")) {
+                Files.copy(reportFile.toPath(), new File(folder, "report-" + programId + ".json").toPath(),
+                        java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+            }
+        } catch (Exception ignored) { /* logging never fails a session */ }
+    }
+
     private JSONObject installedAppIdentity() throws JSONException {
         JSONObject identity = new JSONObject().put("package", application.getPackageName())
                 .put("version_name", JSONObject.NULL).put("version_code", JSONObject.NULL)
@@ -563,7 +486,7 @@ final class TitleController {
             String result;
             try {
                 final byte[] bytes;
-                try (InputStream source = new FileInputStream(reportFile)) { bytes = read(source, TitleImport.REPORT_LIMIT); }
+                try (InputStream source = new FileInputStream(reportFile)) { bytes = read(source, Storage.REPORT_LIMIT); }
                 try (OutputStream output = application.getContentResolver().openOutputStream(destination, "wt")) {
                     if (output == null) throw new IOException("Report destination unavailable");
                     output.write(bytes); output.flush();

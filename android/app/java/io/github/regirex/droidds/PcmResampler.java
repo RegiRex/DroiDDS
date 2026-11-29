@@ -1,4 +1,4 @@
-package org.droidds.probe;
+package io.github.regirex.droidds;
 
 /** CodexAstraUlt: Pure streaming stereo interpolation, independent of Android.
  * State survives chunk boundaries; reset discards history at a paused/flush boundary. */

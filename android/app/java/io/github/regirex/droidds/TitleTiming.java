@@ -1,4 +1,4 @@
-package org.droidds.probe;
+package io.github.regirex.droidds;
 
 /** CodexAstraUlt: Fixed-size timing aggregates classify guest production and
  * host scheduling without a sampling thread or per-frame log. UI lifecycle

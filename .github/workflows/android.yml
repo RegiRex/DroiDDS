@@ -1,0 +1,172 @@
+# FableOne: Builds the DroiDDS APK, and publishes it as a pre-release when a
+# run is started by hand with a version. A push only builds, to show the app
+# still builds.
+#
+# To publish: commit docs/releases/<version>.md, push, then
+#   gh workflow run android.yml --ref <branch> -f release=<version>
+name: Android
+
+on:
+  push:
+    branches: [main, "claude/**"]
+    paths:
+      - "android/**"
+      - "crates/**"
+      - "vendor/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - ".github/workflows/android.yml"
+  workflow_dispatch:
+    inputs:
+      release:
+        description: "Version to publish as a pre-release, such as 0.1.0-alpha.1. Empty only builds."
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  SIGNING_PIN: android/signing-cert.sha256
+  RELEASE: ${{ github.event.inputs.release }}
+
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    env:
+      CARGO_NET_GIT_FETCH_WITH_CLI: "true"
+      RUSTUP_TOOLCHAIN: "1.95.0"
+      KEYSTORE: /home/runner/.android/droidds.keystore
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Name the build
+        id: name
+        run: |
+          set -euo pipefail
+          if [[ -n "$RELEASE" ]]; then
+            [[ "$RELEASE" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[a-z]+\.[0-9]+)?$ ]] || { echo "::error::'$RELEASE' is not a version like 0.1.0-alpha.1"; exit 1; }
+            test -f "docs/releases/$RELEASE.md" || { echo "::error::docs/releases/$RELEASE.md is missing; a release needs its notes"; exit 1; }
+            if gh release view "v$RELEASE" >/dev/null 2>&1; then echo "::error::v$RELEASE is already published"; exit 1; fi
+            echo "version=$RELEASE" >> "$GITHUB_OUTPUT"
+          else
+            echo "version=dev-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+          fi
+          # every run gets a higher install number than the last
+          echo "code=$((GITHUB_RUN_NUMBER + 100))" >> "$GITHUB_OUTPUT"
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      - name: Install toolchains
+        run: |
+          set -euo pipefail
+          rustup toolchain install 1.95.0 --profile minimal
+          rustup target add --toolchain 1.95.0 aarch64-linux-android
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" "ndk;27.3.13750724" > /dev/null
+
+      # Every published build must be signed with the same key, or it cannot
+      # install over the one before. That key is the owner's PKCS12 keystore in
+      # the repository secrets. A run that cannot read it signs with a key made
+      # for that run alone, which is never published.
+      - name: Prepare signing key
+        id: key
+        env:
+          KEYSTORE_B64: ${{ secrets.DROIDDS_KEYSTORE_B64 }}
+          KEYSTORE_PASS: ${{ secrets.DROIDDS_KEYSTORE_PASS }}
+        run: |
+          set -euo pipefail
+          KEYTOOL="$JAVA_HOME_17_X64/bin/keytool"
+          mkdir -p "$(dirname "$KEYSTORE")"
+          if [[ -z "$KEYSTORE_B64" || -z "$KEYSTORE_PASS" ]]; then
+            if [[ -n "$RELEASE" ]]; then
+              echo "::error title=No signing key::A release must be signed with the permanent key, but this run cannot read the signing secrets. Nothing was built."
+              exit 1
+            fi
+            "$KEYTOOL" -genkeypair -noprompt -keystore "$KEYSTORE" -storetype PKCS12 -storepass android -keypass android \
+              -alias droidds -dname "CN=DroiDDS throwaway" -keyalg RSA -keysize 2048 -validity 30
+            echo "signing=throwaway" >> "$GITHUB_OUTPUT"
+            echo "::warning title=Throwaway signing key::This run cannot read the permanent signing key, so its APK installs over no other DroiDDS build."
+            exit 0
+          fi
+          printf '%s' "$KEYSTORE_B64" | base64 --decode --ignore-garbage > "$KEYSTORE"
+          CERT="$("$KEYTOOL" -exportcert -keystore "$KEYSTORE" -storetype PKCS12 -alias droidds -storepass:env KEYSTORE_PASS | sha256sum | cut -d' ' -f1)"
+          PIN="$(grep -E -x '[0-9a-f]{64}' "$SIGNING_PIN" || true)"
+          if [[ -z "$CERT" || "$CERT" != "$PIN" ]]; then
+            echo "::error title=Wrong signing key::The key in the repository secrets has certificate ${CERT:-unreadable}, but $SIGNING_PIN pins ${PIN:-nothing}."
+            exit 1
+          fi
+          echo "signing=permanent" >> "$GITHUB_OUTPUT"
+
+      - name: Build the APK
+        env:
+          SIGNING: ${{ steps.key.outputs.signing }}
+          KEYSTORE_PASS: ${{ secrets.DROIDDS_KEYSTORE_PASS }}
+          VERSION_NAME: ${{ steps.name.outputs.version }}
+          VERSION_CODE: ${{ steps.name.outputs.code }}
+        run: |
+          set -euo pipefail
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          if [[ "$SIGNING" != "permanent" ]]; then export KEYSTORE_PASS=android; fi
+          android/build.sh
+
+      # The APK itself is read back: its identity, and the certificate it
+      # actually carries against the pin.
+      - name: Check the APK
+        id: check
+        env:
+          SIGNING: ${{ steps.key.outputs.signing }}
+          VERSION_NAME: ${{ steps.name.outputs.version }}
+          VERSION_CODE: ${{ steps.name.outputs.code }}
+        run: |
+          set -euo pipefail
+          cd out/android
+          grep -q "^package: name='io.github.regirex.droidds' versionCode='$VERSION_CODE' versionName='$VERSION_NAME'" badging.txt
+          grep -q "^native-code: 'arm64-v8a'" badging.txt
+          CERT="$(sed -n 's/^.*certificate SHA-256 digest: //p' signature.txt | sort -u)"
+          PIN="$(grep -E -x '[0-9a-f]{64}' "$GITHUB_WORKSPACE/$SIGNING_PIN" || true)"
+          if [[ "$SIGNING" == "permanent" && "$CERT" != "$PIN" ]]; then
+            echo "::error title=Wrong signing certificate::The APK is signed with ${CERT:-an unreadable certificate}, but $SIGNING_PIN pins ${PIN:-nothing}."
+            exit 1
+          fi
+          if [[ -n "$RELEASE" && "$SIGNING" != "permanent" ]]; then
+            echo "::error title=Throwaway key::A release cannot be signed with a throwaway key."
+            exit 1
+          fi
+          APK="DroiDDS-$VERSION_NAME.apk"
+          mv droidds.apk "$APK"
+          sha256sum "$APK" > apk-sha256.txt
+          unzip -l "$APK" | grep -E "lib/|classes.dex|assets/|resources.arsc|AndroidManifest" || true
+          echo "apk=$APK" >> "$GITHUB_OUTPUT"
+          {
+            echo "### DroiDDS $VERSION_NAME (install number $VERSION_CODE)"
+            echo "Signed with the $SIGNING key. $(du -h "$APK" | cut -f1) APK."
+            echo '```'; cat badging.txt apk-sha256.txt; echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: DroiDDS-${{ steps.name.outputs.version }}
+          path: |
+            out/android/${{ steps.check.outputs.apk }}
+            out/android/apk-sha256.txt
+            out/android/signature.txt
+          retention-days: 14
+
+      - name: Publish the pre-release
+        if: github.event.inputs.release != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APK: ${{ steps.check.outputs.apk }}
+        run: |
+          set -euo pipefail
+          cd out/android
+          gh release create "v$RELEASE" "$APK" apk-sha256.txt THIRD_PARTY_NOTICES.txt \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --latest=false \
+            --title "DroiDDS $RELEASE" --notes-file "$GITHUB_WORKSPACE/docs/releases/$RELEASE.md"

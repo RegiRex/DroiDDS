@@ -1,4 +1,4 @@
-package org.droidds.probe;
+package io.github.regirex.droidds;
 
 /** CodexAstraUlt: Worker-owned tickets retire delayed frame callbacks across
  * pause/resume; a session token alone cannot distinguish two work chains. */

@@ -246,6 +246,39 @@ fn emit(isa: &dyn isa::TargetIsa, func: ir::Function, context: &mut Context) -> 
     Ok((code, calls))
 }
 
+/// FableOne: How far an ARM64 call reaches, and how often the image gets an
+/// island of relays for the calls that have to go further. A game the size
+/// of Luigi's Mansion: Dark Moon makes more code than one call can cross.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Reach {
+    /// Calls no further than this go straight to their function.
+    pub direct: i64,
+    /// Code laid down between one island and the next.
+    pub island_every: usize,
+}
+
+impl Reach {
+    /// A `bl` reaches 128 MiB either way. Islands 64 MiB apart leave every
+    /// call site within reach of one.
+    pub(crate) const NORMAL: Reach = Reach { direct: (1 << 27) - (1 << 20), island_every: 64 << 20 };
+}
+
+/// One relay: load the function's address relative to here, and jump. x16
+/// is the register calls are allowed to lose.
+const RELAY_BYTES: usize = 12;
+
+/// FableOne: The three instructions of a relay at `at` that jump to `target`,
+/// both offsets in an image loaded on a page boundary.
+fn relay(at: usize, target: usize) -> [u32; 3] {
+    let pages = (target as i64 >> 12) - (at as i64 >> 12);
+    let (low, high) = ((pages & 3) as u32, ((pages >> 2) & 0x7FFFF) as u32);
+    [
+        0x9000_0010 | low << 29 | high << 5,           // adrp x16, target's page
+        0x9100_0210 | ((target & 0xFFF) as u32) << 10, // add x16, x16, offset in the page
+        0xD61F_0200,                                   // br x16
+    ]
+}
+
 /// FableOne: Recompiles a program for a processor. `progress` hears about each
 /// function as it is finished, from whichever thread finished it, and stops
 /// the work by answering false.
@@ -255,6 +288,17 @@ pub fn compile(
     arch: Arch,
     threads: usize,
     progress: &(dyn Fn(Progress) -> bool + Sync),
+) -> Result<Image, String> {
+    compile_with(program, analysis, arch, threads, progress, Reach::NORMAL)
+}
+
+pub(crate) fn compile_with(
+    program: &Program,
+    analysis: &Analysis,
+    arch: Arch,
+    threads: usize,
+    progress: &(dyn Fn(Progress) -> bool + Sync),
+    reach: Reach,
 ) -> Result<Image, String> {
     let isa = target(arch)?;
     let isa = &*isa;
@@ -345,10 +389,21 @@ pub fn compile(
     let mut offsets = Vec::with_capacity(list.len() + 1);
     let mut pending: Vec<(u32, Vec<Call>)> = Vec::new();
     let mut labels = Vec::with_capacity(list.len());
+    // an island holds a relay slot for every function of the image, so a
+    // call finds its relay by the function's number
+    let island_bytes = ((list.len() + 1) * RELAY_BYTES).next_multiple_of(16);
+    let mut islands: Vec<usize> = Vec::new();
+    let mut since_island = 0usize;
     let mut place = |image: &mut Image, code: &[u8], calls| {
         image.code.resize(image.code.len().next_multiple_of(16), 0);
+        if arch == Arch::Aarch64 && since_island >= reach.island_every {
+            islands.push(image.code.len());
+            image.code.resize(image.code.len() + island_bytes, 0);
+            since_island = 0;
+        }
         let offset = image.code.len() as u32;
         image.code.extend_from_slice(code);
+        since_island += code.len();
         offsets.push(offset);
         pending.push((offset, calls));
     };
@@ -373,6 +428,21 @@ pub fn compile(
                     image.code[site..site + 4].copy_from_slice(&(distance as i32).to_le_bytes());
                 }
                 Reloc::Arm64Call => {
+                    let reaches =
+                        |distance: i64| distance % 4 == 0 && (-reach.direct..reach.direct).contains(&distance);
+                    let distance = if reaches(distance) {
+                        distance
+                    } else {
+                        // through the nearest island's relay for the function
+                        let island = islands.iter().copied().min_by_key(|&island| island.abs_diff(site));
+                        let Some(island) = island else { return Err("a call is out of reach".into()) };
+                        let at = island + callee as usize * RELAY_BYTES;
+                        let target = (offsets[callee as usize] as i64 + addend) as usize;
+                        for (i, word) in relay(at, target).into_iter().enumerate() {
+                            image.code[at + i * 4..at + i * 4 + 4].copy_from_slice(&word.to_le_bytes());
+                        }
+                        at as i64 - site as i64
+                    };
                     if distance % 4 != 0 || !(-(1 << 27)..1 << 27).contains(&distance) {
                         return Err("a call is out of reach".into());
                     }

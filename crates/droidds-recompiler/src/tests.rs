@@ -14,7 +14,7 @@ use recomp_abi::{Code, Context, Host, EXIT_BUDGET, EXIT_SVC, EXIT_UNWIND};
 use zakuro_cpu::{Bus, Cpu, Exit};
 
 use crate::translate::layout;
-use crate::{compile, Arch, Image, Loaded, Progress};
+use crate::{compile, compile_with, Arch, Image, Loaded, Progress, Reach};
 
 const SIZE: usize = 0x1_0000;
 const START: u32 = 0x1000;
@@ -364,10 +364,21 @@ fn native_with(
     (outcome(stop, &machine.cpu, &machine.memory, LIMIT - remaining), counts)
 }
 
+thread_local! {
+    /// FableOne: How far calls reach in the images this thread's tests make.
+    /// A test narrows it to send every call through a relay.
+    static REACH: std::cell::Cell<Reach> = const { std::cell::Cell::new(Reach::NORMAL) };
+}
+
+/// FableOne: No call reaches anything directly and an island follows nearly
+/// every function, as if each function were 128 MiB from the next.
+const EVERYTHING_FAR: Reach = Reach { direct: 0, island_every: 1 };
+
 fn build(text: &[u8], seeds: &[(u32, Source)]) -> (Image, Loaded) {
     let program = Program { text: Segment { base: START, bytes: text.to_vec() }, seeds: seeds.to_vec(), slots: None };
     let analysis = discover::analyze(&program);
-    let image = compile(&program, &analysis, Arch::host().expect("a supported host"), 2, &|_: Progress| true).unwrap();
+    let host = Arch::host().expect("a supported host");
+    let image = compile_with(&program, &analysis, host, 2, &|_: Progress| true, REACH.get()).unwrap();
     let loaded = image.load().unwrap();
     (image, loaded)
 }
@@ -1181,4 +1192,61 @@ fn random_thumb_programs_with_calls_and_returns_match_the_interpreter() {
     }
     assert!(native > 10 * (other + 1), "{native} native, {other} interpreted");
     println!("structured thumb: {native} instructions ran natively, {other} through the interpreter");
+}
+
+/// FableOne: A big game's code is more than one ARM64 call can cross, so its
+/// far calls go through relays. Here every call is made to, in programs full
+/// of calls, and the results still have to match the interpreter. On x86-64
+/// calls reach everywhere and this only checks that islands in the image
+/// disturb nothing; the relays themselves run on the ARM64 machine in CI.
+#[test]
+fn calls_through_relays_match_the_interpreter() {
+    REACH.set(EVERYTHING_FAR);
+    for seed in 1..=300u64 {
+        let mut rng = Rng(seed.wrapping_mul(0xD6E8_FEB8_6659_FD93) | 1);
+        let (text, seeds, through_register) = structured_arm(&mut rng);
+        let mut cpu = initial(seed, false);
+        cpu.regs[8] = through_register;
+        cpu.regs[13] = DATA + 0x1C00;
+        check(&format!("relayed arm seed {seed}"), &text, &seeds, &cpu, &Memory::new(seed), false);
+        let mut rng = Rng(seed.wrapping_mul(0xA24B_AED4_963E_E407) | 1);
+        let (text, seeds, through_register) = structured_thumb(&mut rng);
+        let mut cpu = initial(seed, true);
+        cpu.regs[8] = through_register;
+        cpu.regs[13] = DATA + 0x1C00;
+        check(&format!("relayed thumb seed {seed}"), &text, &seeds, &cpu, &Memory::new(seed), false);
+    }
+    REACH.set(Reach::NORMAL);
+}
+
+/// FableOne: The relays in ARM64 code made on any machine: every call lands
+/// on a function's start or on a relay, and every relay used leads to a
+/// function's start.
+#[test]
+fn relays_in_arm64_code_lead_to_function_starts() {
+    let mut rng = Rng(0x5EED_5EED_5EED_5EED);
+    let (text, seeds, _) = structured_arm(&mut rng);
+    let program = Program { text: Segment { base: START, bytes: text }, seeds, slots: None };
+    let analysis = discover::analyze(&program);
+    let image = compile_with(&program, &analysis, Arch::Aarch64, 1, &|_: Progress| true, EVERYTHING_FAR).unwrap();
+    let starts: Vec<u32> = std::iter::once(0).chain(image.entries.iter().map(|&(_, offset)| offset)).collect();
+    let words: Vec<u32> = image.code.as_chunks::<4>().0.iter().map(|word| u32::from_le_bytes(*word)).collect();
+    let mut relayed = 0;
+    for (i, &word) in words.iter().enumerate() {
+        if word >> 26 != 0b100101 {
+            continue;
+        }
+        let target = (i as i64 * 4 + (((word << 6) as i32 >> 6) as i64) * 4) as usize;
+        if starts.contains(&(target as u32)) {
+            continue;
+        }
+        // not a function, so it has to be a relay: adrp x16, add x16, br x16
+        let (adrp, add, br) = (words[target / 4], words[target / 4 + 1], words[target / 4 + 2]);
+        assert_eq!((adrp & 0x9F00_001F, add & 0xFFC0_03FF, br), (0x9000_0010, 0x9100_0210, 0xD61F_0200));
+        let pages = ((((adrp >> 5) & 0x7FFFF) << 2 | (adrp >> 29) & 3) << 11) as i32 >> 11;
+        let leads_to = (((target as i64 >> 12) + pages as i64) << 12) as u32 + ((add >> 10) & 0xFFF);
+        assert!(starts.contains(&leads_to), "a relay at {target:#X} leads to {leads_to:#X}, not a function");
+        relayed += 1;
+    }
+    assert!(relayed > 0, "nothing went through a relay");
 }

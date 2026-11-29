@@ -1,4 +1,4 @@
-package org.droidds.probe;
+package io.github.regirex.droidds;
 
 import android.content.Context;
 import android.graphics.Bitmap;
