@@ -79,7 +79,18 @@ with `cargo fmt -p <crate>` for the four `droidds-*` crates only.
 
 CI (`.github/workflows/ci.yml`) pins Rust 1.95.0 and runs on x86-64 and
 ARM64. There is no Android SDK on the development PC; Android builds run in
-GitHub Actions.
+GitHub Actions (`.github/workflows/android.yml`) on every push that touches
+the app or the crates.
+
+To publish a pre-release: commit `docs/releases/<version>.md`, push, then
+`gh workflow run android.yml --ref <branch> -f release=<version>`. The
+workflow refuses to publish an APK not signed with the pinned certificate.
+Read the run's warnings before telling the owner a build is ready.
+
+The Java can be checked without the SDK by compiling it against
+`android.jar` from the platform-35 package with any JDK 17 (`javac --release
+8 -Xlint:all -Werror`); download both into a scratch folder and delete them
+afterwards.
 
 ## Finding breakage
 
@@ -98,7 +109,9 @@ cost before starting it. The owner pays for the credits.
 | `crates/droidds-title-player` | The C boundary the app calls: inspect, recompile, open, run |
 | `crates/droidds-runtime-probe` | The authored test games. Not shipped |
 | `vendor/3dsrecomp`, `vendor/zakuro` | Upstream ROM reading/function discovery and the 3DS runtime |
-| `android/title` | The old single-game screen code. Not built by anything; raw material for the app |
+| `android/app` | The Android app: Java, JNI layer, manifest, icon |
+| `android/build.sh`, `android/notices.py` | Builds the APK without Gradle; writes the licence notices |
+| `docs/releases` | Notes for each published build |
 | `android/signing-cert.sha256` | Fingerprint of the permanent signing key |
 | `docs/logs` | Measurements over time |
 

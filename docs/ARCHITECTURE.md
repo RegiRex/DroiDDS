@@ -5,9 +5,9 @@ How DroiDDS is put together. Parts marked *planned* do not exist yet.
 ```
             Android app (Java)                     native library (Rust)
   ┌──────────────────────────────┐      ┌────────────────────────────────────┐
-  │ Library screen   (planned)   │      │ droidds-recompiler                 │
-  │ Add game / file picker       │─────▶│   ROM → functions → ARM64 code     │
-  │ Recompile job    (planned)   │      │   → image file in app storage      │
+  │ Library screen               │      │ droidds-recompiler                 │
+  │ Add game / file browser      │─────▶│   ROM → functions → ARM64 code     │
+  │ Recompile with progress      │      │   → image file in app storage      │
   │ Game screen: two 3DS screens,│      │ droidds-title-runtime              │
   │ controls, audio              │◀────▶│   loads ROM + image, runs frames   │
   └──────────────────────────────┘      │ zakuro (vendored)                  │
@@ -24,7 +24,7 @@ How DroiDDS is put together. Parts marked *planned* do not exist yet.
 | Recompiler: ARM/Thumb to machine code | `crates/droidds-recompiler` | Works on x86-64 and on ARM64 Linux, checked against the interpreter on both. Not yet run on Android. |
 | Game runtime | `vendor/zakuro`, `crates/droidds-title-runtime` | Works. `Session::open_game` runs a ROM from a recompiled image; there is no other way in. |
 | Boundary the app calls | `crates/droidds-title-player` | Works and tested: inspect a ROM, recompile it with progress and cancel, open a game, run frames, pause, report. |
-| Android app | `android/title` | Not built. Holds the old single-game screen's Java and JNI, written against calls that no longer exist. The library app is planned and will be made from it. |
+| Android app | `android/app`, `android/build.sh` | Built and signed in GitHub Actions. A library screen (add, recompile, play, remove), a file browser, and the game screen. First published as 0.1.0-alpha.1; not yet confirmed on the Thor. |
 | Authored test games | `crates/droidds-runtime-probe` | Two small original 3DS programs the tests run. |
 
 The PC pipeline (C generation, desktop compilation, per-game APK packaging
@@ -60,10 +60,11 @@ lets one app hold many games.
 
 | What | Where | Lifetime |
 | --- | --- | --- |
-| ROM | Where the owner keeps it, read through a persisted grant | The owner's |
+| ROM | Where the owner keeps it, read by path with all-files access | The owner's |
 | Recompiled image | App-private, no-backup area, one file per game | Disposable; remade on demand |
 | Saves | App storage, one folder per game | Never removed by the app |
-| Library list | App-private, small | Rebuilt from what is present |
+| Library list | App-private, small | Rebuilt by adding games again |
+| Logs | `DroiDDS/` in shared storage: `recompiles.csv`, `sessions.csv`, one `report-<game>.json` per game | Small; the tables grow a row per run |
 
 ## Known hard parts
 
