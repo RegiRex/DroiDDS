@@ -2,7 +2,9 @@
 """CodexAstraUlt: Original package metadata rejects identity/signing/inventory drift."""
 
 import copy
+from contextlib import redirect_stderr
 import hashlib
+import io
 import json
 from pathlib import Path
 import struct
@@ -106,6 +108,63 @@ class ManifestTests(unittest.TestCase):
                 BUILD.audit_manifest(BADGING, bad, PACKAGE, 7, True)
 
 
+class SigningModeTests(unittest.TestCase):
+    """CodexAstraUlt: Public credentials never authorize an unverified private asset."""
+
+    def arguments(self, *signer):
+        return ["--preparation", "/preparation", "--compilation", "/compilation", "--output", "/output",
+                "--sdk", "/sdk", "--java-home", "/jdk", "--version-code", "20", *signer]
+
+    def test_three_explicit_modes_parse_with_only_public_modes_selecting_fixtures(self):
+        selections = (("--signing-profile", "/owner.json"),
+                      ("--public-signing-profile", "/public.json", "--diagnostic-fixture", "homebrew"),
+                      ("--diagnostic-signing", "--diagnostic-fixture", "runtime"))
+        for selection in selections:
+            with self.subTest(selection=selection):
+                args = BUILD.parse_args(self.arguments(*selection))
+                self.assertEqual(bool(args.diagnostic_fixture), bool(args.public_signing_profile or args.diagnostic_signing))
+
+    def test_ambiguous_signers_missing_public_proof_and_owner_fixture_reject(self):
+        rejected = (("--public-signing-profile", "/public.json"),
+                    ("--diagnostic-signing",),
+                    ("--signing-profile", "/owner.json", "--diagnostic-fixture", "homebrew"),
+                    ("--public-signing-profile", "/public.json", "--signing-profile", "/owner.json",
+                     "--diagnostic-fixture", "homebrew"),
+                    ("--public-signing-profile", "/public.json", "--diagnostic-signing",
+                     "--diagnostic-fixture", "homebrew"))
+        for selection in rejected:
+            with self.subTest(selection=selection), redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                BUILD.parse_args(self.arguments(*selection))
+
+    def test_public_fixture_proof_uses_emitted_bytes_and_rejects_private_input(self):
+        # CodexAstraUlt: The producer is substituted with authored fixture bytes;
+        # a caller's manifest cannot supply the fixture's trusted byte identity.
+        emitted = b"independently emitted original fixture"
+        expected = {"bytes": len(emitted), "sha256": hashlib.sha256(emitted).hexdigest()}
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            for fixture in BUILD.DIAGNOSTIC_FIXTURES:
+                commands = []
+
+                def run(name, command, **_):
+                    commands.append((name, command))
+                    if name == "original-proof":
+                        destination = command[-1]
+                        destination.mkdir(exist_ok=True)
+                        filename = "homebrew-fixture.cxi" if fixture == "homebrew" else "runtime-fixture.cxi"
+                        (destination / filename).write_bytes(emitted)
+
+                with self.subTest(fixture=fixture):
+                    original, proof = BUILD.original_fixture(run, root, fixture, 2, {"input": expected})
+                    self.assertEqual(original.read_bytes(), emitted)
+                    self.assertEqual(proof["input"], expected)
+                    self.assertEqual(proof["fixture"], BUILD.DIAGNOSTIC_FIXTURES[fixture])
+                    self.assertIn("crates/droidds-runtime-probe/Cargo.toml", proof["producer_sources"])
+                    self.assertEqual([name for name, _ in commands], ["original-producer-build", "original-proof"])
+                    with self.assertRaisesRegex(ValueError, "requires_exact_original_fixture"):
+                        BUILD.original_fixture(run, root, fixture, 2, {"input": {**expected, "sha256": "0" * 64}})
+
+
 class SigningTests(unittest.TestCase):
     """CodexAstraUlt: Only selected environment variable names enter command records."""
 
@@ -145,7 +204,8 @@ class SigningTests(unittest.TestCase):
         # CodexAstraUlt: A missing owner secret rejects before even a report
         # directory is created; the external signing key stays unchanged.
         output = self.root / "new-package"
-        args = SimpleNamespace(output=output, signing_profile=self.write(),
+        args = SimpleNamespace(output=output, signing_profile=self.write(), public_signing_profile=None,
+                               diagnostic_signing=False,
                                preparation=self.root / "preparation", compilation=self.root / "compilation",
                                sdk=self.root / "sdk", java_home=self.root / "jdk")
         before = self.key.read_bytes(), self.key.stat().st_mtime_ns
@@ -153,6 +213,46 @@ class SigningTests(unittest.TestCase):
             BUILD.build(args)
         self.assertFalse(output.exists())
         self.assertEqual(before, (self.key.read_bytes(), self.key.stat().st_mtime_ns))
+
+    def test_public_missing_credentials_rejects_before_output_or_key_generation(self):
+        # CodexAstraUlt: Missing durable credentials must not produce either a
+        # misleading package directory or a silently substituted diagnostic key.
+        for missing in ("password", "keystore"):
+            output = self.root / ("new-public-" + missing)
+            profile = self.write({**self.profile, "keystore": str(self.root / "absent.keystore")}
+                                 if missing == "keystore" else self.profile)
+            args = SimpleNamespace(output=output, signing_profile=None, public_signing_profile=profile,
+                                   diagnostic_signing=False, diagnostic_fixture="homebrew",
+                                   preparation=self.root / "preparation", compilation=self.root / "compilation",
+                                   sdk=self.root / "sdk", java_home=self.root / "jdk")
+            before = BUILD.identity(self.key), self.key.stat().st_mtime_ns
+            environment = self.environment if missing == "keystore" else {}
+            with self.subTest(missing=missing), patch.dict("os.environ", environment, clear=True), \
+                    patch.object(BUILD.subprocess, "Popen") as process, self.assertRaises(ValueError):
+                BUILD.build(args)
+            process.assert_not_called()
+            self.assertFalse(output.exists())
+            self.assertEqual(before, (BUILD.identity(self.key), self.key.stat().st_mtime_ns))
+
+    def test_public_profile_records_distinct_mode_without_generating_a_key(self):
+        # CodexAstraUlt: A later prerequisite failure retains the selected
+        # persistent identity rather than relabeling it as ephemeral signing.
+        output = self.root / "public-package"
+        args = SimpleNamespace(output=output, signing_profile=None, public_signing_profile=self.write(),
+                               diagnostic_signing=False, diagnostic_fixture="homebrew",
+                               preparation=self.root / "preparation", compilation=self.root / "compilation",
+                               sdk=self.root / "sdk", java_home=self.root / "jdk")
+        before = BUILD.identity(self.key), self.key.stat().st_mtime_ns
+        with patch.dict("os.environ", self.environment, clear=True), \
+                patch.object(BUILD, "source_identity", return_value={}), patch.object(BUILD.subprocess, "Popen") as process:
+            code, report = BUILD.build(args)
+        self.assertEqual(code, 1)
+        self.assertIn("missing_android_prerequisite", report["reason"])
+        self.assertEqual(report["signing_mode"], "persistent-public")
+        self.assertIs(report["diagnostic_signing"], False)
+        self.assertFalse((output / "diagnostic-title.keystore").exists())
+        self.assertEqual(before, (BUILD.identity(self.key), self.key.stat().st_mtime_ns))
+        process.assert_not_called()
 
     def test_wrong_or_extra_profile_fields_reject(self):
         for name, value in (("schema_version", True), ("alias", "x;echo secret"),

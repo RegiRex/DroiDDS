@@ -13,6 +13,7 @@ import subprocess
 import tempfile
 import zipfile
 
+import android_public_signing as SIGNING
 import build_android_title as BUILD
 from prepare_probe_release import bounded_file, exact_fields, require_values, signature
 
@@ -56,7 +57,7 @@ PREPARED = {
 PUBLIC_FIELDS = {
     "schema_version", "kind", "status", "tag", "version", "source_commit", "source_inventory_sha256",
     "apk", "apk_identity", "manifest", "title_manifest", "original_fixture", "elf",
-    "signing_certificate_sha256", "third_party_notices", "device_execution", "retail_boot",
+    "signing_certificate_sha256", "signing_mode", "third_party_notices", "device_execution", "retail_boot",
     "distribution", "scope",
 }
 
@@ -114,6 +115,20 @@ def same(actual, expected, label):
     require(canonical(actual) == canonical(expected), "Release identity mismatch: " + label)
 
 
+def public_signing(report, require_persistent_signing, *, build_report=False):
+    """CodexAstraUlt: Publication requires the pinned key; main diagnostics stay secret-free."""
+    mode = report.get("signing_mode")
+    require(mode in ("ephemeral-diagnostic", "persistent-public"), "Unsupported public signing mode")
+    if build_report:
+        same(report.get("diagnostic_signing"), mode == "ephemeral-diagnostic", "diagnostic signing flag")
+    if not require_persistent_signing:
+        return None
+    require(mode == "persistent-public", "Publication requires persistent public signing")
+    policy = SIGNING.load_policy(require_configured=True)
+    same(policy["package"], PACKAGE, "pinned signing package")
+    return policy["certificate_sha256"]
+
+
 def producer_sources():
     """CodexAstraUlt: Producer provenance is recomputed from this reviewed checkout."""
     result = {}
@@ -163,7 +178,7 @@ def elf_metadata(data):
     return BUILD.audit_elf(result.stdout, BUILD.LIBRARIES) | measured(data)
 
 
-def inspect_apk(apk, sdk, notices, report):
+def inspect_apk(apk, sdk, notices, report, expected_certificate=None):
     """CodexAstraUlt: Inspect archive bytes before trusting the builder's evidence."""
     same(sdk_manifest(apk, sdk), MANIFEST, "compiled Android manifest")
     same(report["manifest"], MANIFEST, "reported Android manifest")
@@ -198,17 +213,22 @@ def inspect_apk(apk, sdk, notices, report):
                          for name, value in elf.items()}, manifest_bytes, INPUT)
     certificate = signature(apk, sdk)
     same(report["signing_certificate_sha256"], certificate, "verified APK signer")
+    # CodexAstraUlt: Agreement with self-reported metadata cannot replace the
+    # independently configured release identity, even for a correctly signed APK.
+    if expected_certificate is not None:
+        same(certificate, expected_certificate, "pinned public signing certificate")
     return manifest, elf, certificate
 
 
-def prepare(build, output, sdk, tag, commit):
+def prepare(build, output, sdk, tag, commit, require_persistent_signing=False):
     """CodexAstraUlt: Export measured allowlisted facts; keep local build logs private."""
     identity(tag, commit)
     source_commit(commit)
     report = json_object(bounded_file(build / "build-report.json", 8 * MIB))
     require_values(report, {"schema_version": 1, "kind": "droidds_android_title_build", "status": "built",
         "version": VERSION, "device_execution": "not_run", "apk": APK_SOURCE,
-        "diagnostic_signing": True, "preserved_inputs_verified": True})
+        "preserved_inputs_verified": True})
+    expected_certificate = public_signing(report, require_persistent_signing, build_report=True)
     proof = original_proof(report.get("original_fixture"))
     same(report.get("source"), BUILD.source_identity(), "builder source inventory")
     apk = build / APK_SOURCE
@@ -216,13 +236,14 @@ def prepare(build, output, sdk, tag, commit):
     same(report.get("apk_identity"), measured(apk_bytes), "built APK")
     notices = bounded_file(build / NOTICE, 8 * MIB)
     require(bool(notices.strip()), "Empty notices")
-    manifest, elf, certificate = inspect_apk(apk, sdk, notices, report)
+    manifest, elf, certificate = inspect_apk(apk, sdk, notices, report, expected_certificate)
     public = {
         "schema_version": 1, "kind": "droidds_original_title_prerelease", "status": "built",
         "tag": tag, "version": VERSION, "source_commit": commit,
         "source_inventory_sha256": digest(canonical(report["source"])), "apk": APK_NAME,
         "apk_identity": measured(apk_bytes), "manifest": MANIFEST, "title_manifest": manifest,
         "original_fixture": proof, "elf": elf, "signing_certificate_sha256": certificate,
+        "signing_mode": report["signing_mode"],
         "third_party_notices": {"file": NOTICE, **measured(notices)},
         "device_execution": "not_run", "retail_boot": "not_qualified", "distribution": "diagnostic-original",
         "scope": "Original interactive guest through generic Android title path; device and retail qualification pending",
@@ -234,10 +255,10 @@ def prepare(build, output, sdk, tag, commit):
     files = sorted((APK_NAME, NOTICE, "BUILD_REPORT.json"))
     (output / "SHA256SUMS").write_text("".join(digest((output / name).read_bytes()) + "  " + name + "\n"
                                                for name in files))
-    verify_bundle(output, sdk, tag, commit)
+    verify_bundle(output, sdk, tag, commit, require_persistent_signing)
 
 
-def verify_bundle(bundle, sdk, tag, commit):
+def verify_bundle(bundle, sdk, tag, commit, require_persistent_signing=False):
     """CodexAstraUlt: Downloaded artifacts must repeat signature/content/source checks."""
     identity(tag, commit)
     source_commit(commit)
@@ -250,13 +271,14 @@ def verify_bundle(bundle, sdk, tag, commit):
         "tag": tag, "version": VERSION, "source_commit": commit, "apk": APK_NAME,
         "device_execution": "not_run", "retail_boot": "not_qualified", "distribution": "diagnostic-original",
         "scope": "Original interactive guest through generic Android title path; device and retail qualification pending"})
+    expected_certificate = public_signing(report, require_persistent_signing)
     same(report["source_inventory_sha256"], digest(canonical(BUILD.source_identity())), "release source inventory")
     original_proof(report["original_fixture"])
     apk = bundle / APK_NAME
     same(report["apk_identity"], measured(bounded_file(apk, MAX_APK)), "bundle APK")
     notices = bounded_file(bundle / NOTICE, 8 * MIB)
     same(report["third_party_notices"], {"file": NOTICE, **measured(notices)}, "bundle notices")
-    inspect_apk(apk, sdk, notices, report)
+    inspect_apk(apk, sdk, notices, report, expected_certificate)
 
 
 def main():
@@ -269,15 +291,18 @@ def main():
     parser.add_argument("--sdk", type=Path, required=True)
     parser.add_argument("--tag", required=True)
     parser.add_argument("--commit", required=True)
+    # CodexAstraUlt: Every tag publication stage must opt into a configured key;
+    # secret-free main diagnostics cannot accidentally satisfy that requirement.
+    parser.add_argument("--require-persistent-signing", action="store_true")
     args = parser.parse_args()
     if args.build is not None:
         if args.output is None:
             parser.error("--build requires --output")
-        prepare(args.build, args.output, args.sdk, args.tag, args.commit)
+        prepare(args.build, args.output, args.sdk, args.tag, args.commit, args.require_persistent_signing)
     else:
         if args.output is not None:
             parser.error("--output is only valid with --build")
-        verify_bundle(args.verify_bundle, args.sdk, args.tag, args.commit)
+        verify_bundle(args.verify_bundle, args.sdk, args.tag, args.commit, args.require_persistent_signing)
     print("Verified four original-title prerelease assets; device qualification remains pending.")
 
 

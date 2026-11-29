@@ -2,7 +2,7 @@
 """CodexAstraUlt: Package an admitted ARM64 title with the separate Android player.
 
 Private artifacts stay outside Git. Owner signing uses an explicit local profile;
-only byte-verified authored fixtures can use an isolated diagnostic signing key.
+byte-verified authored fixtures may use persistent public or isolated diagnostic signing.
 The historical probe inventory and compilation helpers are never modified.
 """
 
@@ -154,6 +154,25 @@ def certificate_fingerprint(text, expected=None):
     return digest
 
 
+def original_fixture(run, output, fixture, jobs, manifest):
+    """CodexAstraUlt: Both public signer modes regenerate and verify authored bytes."""
+    run("original-producer-build", ["cargo", "build", "--offline", "--locked", "--release",
+        "-p", "droidds-runtime-probe", "--features", "producer", "-j", jobs], timeout=1800)
+    generated = output / "original-proof"
+    action = "emit-homebrew" if fixture == "homebrew" else "emit"
+    run("original-proof", [ROOT / "target/release/droidds-runtime-probe", action, "--output", generated])
+    original = generated / ("homebrew-fixture.cxi" if fixture == "homebrew" else "runtime-fixture.cxi")
+    require(identity(original) == manifest["input"], "diagnostic_signing_requires_exact_original_fixture")
+    producer_sources = {}
+    for crate in ("droidds-runtime-probe", "droidds-title-builder"):
+        directory = ROOT / "crates" / crate
+        for path in [directory / "Cargo.toml", *sorted(directory.rglob("*.rs"))]:
+            producer_sources[path.relative_to(ROOT).as_posix()] = identity(path)["sha256"]
+    proof = {"fixture": DIAGNOSTIC_FIXTURES[fixture], "producer": "droidds-runtime-probe",
+             "action": action, "input": identity(original), "producer_sources": producer_sources}
+    return original, proof
+
+
 def validate_dependencies(tree):
     """CodexAstraUlt: The title's normal Android graph excludes probe and host tooling."""
     records = {}
@@ -248,7 +267,9 @@ def audit_zip(apk, libraries, manifest_bytes, original=None):
 def source_identity():
     """CodexAstraUlt: Bind shared Java, new player sources and reviewed build tools."""
     result = snapshot()
-    paths = [ROOT / "THIRD_PARTY_NOTICES.md"]
+    # CodexAstraUlt: The Python helper is covered by snapshot's tool inventory;
+    # the public signing policy must also bind every package's source identity.
+    paths = [ROOT / "THIRD_PARTY_NOTICES.md", ROOT / "tools/android_public_signing.json"]
     paths += sorted(path for path in (ROOT / "android/title").rglob("*") if path.is_file())
     paths += [ROOT / "android/probe/java/org/droidds/probe" / name for name in SHARED_JAVA]
     for path in paths:
@@ -265,13 +286,16 @@ def parse_args(argv=None):
     parser.add_argument("--jobs", type=int, default=2)
     signer = parser.add_mutually_exclusive_group(required=True)
     signer.add_argument("--signing-profile", type=Path)
+    signer.add_argument("--public-signing-profile", type=Path)
     signer.add_argument("--diagnostic-signing", action="store_true")
     parser.add_argument("--diagnostic-fixture", choices=tuple(DIAGNOSTIC_FIXTURES))
     args = parser.parse_args(argv)
     if not 1 <= args.jobs <= 8 or not 1 <= args.version_code <= 2_100_000_000:
         parser.error("jobs or version code is outside its bound")
-    if bool(args.diagnostic_fixture) != args.diagnostic_signing:
-        parser.error("diagnostic signing requires an explicit original fixture; owner signing cannot select one")
+    # CodexAstraUlt: A persistent key does not authorize bundling private inputs;
+    # both public modes require the independent original-fixture proof.
+    if bool(args.diagnostic_fixture) != bool(args.diagnostic_signing or args.public_signing_profile):
+        parser.error("public signing requires an explicit original fixture; owner signing cannot select one")
     return args
 
 
@@ -284,12 +308,16 @@ def build(args):
     output = common.absolute_plain(args.output)
     common.outside_git(output)
     environment = dict(os.environ)
-    # CodexAstraUlt: Validate signer storage before creating output, so an
-    # invalid owner profile cannot leave a misleading partial build directory.
-    profile = signing_profile(args.signing_profile, environment) if args.signing_profile else None
+    # CodexAstraUlt: Validate either retained signer before creating output;
+    # missing public credentials never fall back to a generated diagnostic key.
+    profile_path = args.public_signing_profile or args.signing_profile
+    profile = signing_profile(profile_path, environment) if profile_path else None
+    public_fixture = bool(args.diagnostic_signing or args.public_signing_profile)
+    signing_mode = ("persistent-public" if args.public_signing_profile else
+                    "ephemeral-diagnostic" if args.diagnostic_signing else "owner-private")
     protected = [args.preparation, args.compilation, args.sdk, args.java_home]
     if profile is not None:
-        protected.extend((args.signing_profile, Path(profile["keystore"])))
+        protected.extend((profile_path, Path(profile["keystore"])))
     separate_output(output, protected)
     key_before = Path(profile["keystore"]).stat() if profile else None
     output.mkdir(mode=0o700)
@@ -305,7 +333,8 @@ def build(args):
     environment.pop("RUSTFLAGS", None)
     environment.pop("CARGO_ENCODED_RUSTFLAGS", None)
     report = {"schema_version": 1, "kind": "droidds_android_title_build", "status": "building",
-              "version": VERSION, "commands": [], "device_execution": "not_run", "source": source_identity()}
+              "version": VERSION, "commands": [], "device_execution": "not_run", "source": source_identity(),
+              "signing_mode": signing_mode, "diagnostic_signing": args.diagnostic_signing}
 
     def run(name, command, timeout=600, extra=None):
         # CodexAstraUlt: Record only argv with password variable names. Each
@@ -390,25 +419,14 @@ def build(args):
             require(len(manifest_bytes) <= MAX_METADATA, "title_manifest_too_large")
             package = package_name(manifest["program_id"])
             original = None
+            if public_fixture:
+                # CodexAstraUlt: Replace the ephemeral-only proof branch with
+                # the same independent check for both public signing choices.
+                original, report["original_fixture"] = original_fixture(
+                    run, output, args.diagnostic_fixture, args.jobs, manifest)
             if args.diagnostic_signing:
-                run("original-producer-build", ["cargo", "build", "--offline", "--locked", "--release",
-                    "-p", "droidds-runtime-probe", "--features", "producer", "-j", args.jobs], timeout=1800)
-                generated = output / "original-proof"
-                action = "emit-homebrew" if args.diagnostic_fixture == "homebrew" else "emit"
-                run("original-proof", [ROOT / "target/release/droidds-runtime-probe", action, "--output", generated])
-                original = generated / ("homebrew-fixture.cxi" if args.diagnostic_fixture == "homebrew" else "runtime-fixture.cxi")
-                require(identity(original) == manifest["input"], "diagnostic_signing_requires_exact_original_fixture")
-                # CodexAstraUlt: Public provenance describes only the authored
-                # producer and exact verified bytes, with no owner-local paths.
-                producer_sources = {}
-                for crate in ("droidds-runtime-probe", "droidds-title-builder"):
-                    directory = ROOT / "crates" / crate
-                    for path in [directory / "Cargo.toml", *sorted(directory.rglob("*.rs"))]:
-                        producer_sources[path.relative_to(ROOT).as_posix()] = identity(path)["sha256"]
-                report["original_fixture"] = {
-                    "fixture": DIAGNOSTIC_FIXTURES[args.diagnostic_fixture],
-                    "producer": "droidds-runtime-probe", "action": action,
-                    "input": identity(original), "producer_sources": producer_sources}
+                # CodexAstraUlt: Only explicitly disposable local diagnostics
+                # create a key; a persistent public profile stays untouched.
                 key = output / "diagnostic-title.keystore"
                 environment["DROIDDS_TITLE_DIAGNOSTIC_PASSWORD"] = "droidds-title-diagnostic"
                 profile = {"keystore": str(key), "alias": "droidds-title-diagnostic",
@@ -456,7 +474,7 @@ def build(args):
             raw, aligned, apk = (output / name for name in ("title-unaligned.apk", "title-aligned.apk", "droidds-title.apk"))
             staged = output / "AndroidManifest.xml"
             stage_manifest(ROOT / "android/title/AndroidManifest.xml", staged, manifest["program_id"], args.version_code,
-                           args.diagnostic_signing)
+                           public_fixture)
             run("manifest", [build_tools / "aapt2", "link", "-I", android_jar, "--manifest", staged, "-o", raw])
             with zipfile.ZipFile(raw, "a") as archive:
                 archive.write(dex / "classes.dex", "classes.dex", compress_type=zipfile.ZIP_DEFLATED)
@@ -474,7 +492,7 @@ def build(args):
             run("alignment", [build_tools / "zipalign", "-c", "-P", "16", "4", apk])
             report["manifest"] = audit_manifest(run("badging", [build_tools / "aapt2", "dump", "badging", apk]),
                 run("xmltree", [build_tools / "aapt2", "dump", "xmltree", apk, "--file", "AndroidManifest.xml"]),
-                package, args.version_code, args.diagnostic_signing)
+                package, args.version_code, public_fixture)
             report["packaged_libraries"] = audit_zip(apk, {name: identity(libs / name) for name in LIBRARIES},
                                                       manifest_bytes, identity(original) if original else None)
             compiler.verify_unchanged(admitted)

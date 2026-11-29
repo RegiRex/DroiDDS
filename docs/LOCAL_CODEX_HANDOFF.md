@@ -1,5 +1,13 @@
 # Local Dark Moon Native/CPU performance handoff
 
+<!-- CodexAstraUlt: Add the self-contained entry point for a changed OS without
+requiring the old local chat or assuming its tools and files survived. -->
+**New OS or lost conversation:** start with
+[the fresh local session handoff](NEW_LOCAL_SESSION_HANDOFF.md). It includes
+current status, the Omarchy/no-mount constraint, permanent public signing and
+the confirmed single-app/on-device product goal. The per-title packaging task
+below is historical and conditional; it is not the immediate local task.
+
 <!-- CodexAstraUlt: Supersede the old packaging target while retaining its source/artifact history. -->
 **Current follow-up: 0.0.8-preview.9/code 19.** Read the
 [renderer audit/build record](builds/0.0.8-renderer-ownership-audit.md).

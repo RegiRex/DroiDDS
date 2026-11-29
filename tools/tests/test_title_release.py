@@ -62,7 +62,8 @@ class TitleReleaseTests(unittest.TestCase):
         self.contents["assets/title-manifest.json"] = RELEASE.canonical(self.title)
         self.report = {"schema_version": 1, "kind": "droidds_android_title_build", "status": "built",
             "version": RELEASE.VERSION, "device_execution": "not_run", "apk": RELEASE.APK_SOURCE,
-            "diagnostic_signing": True, "preserved_inputs_verified": True, "source": self.source,
+            "diagnostic_signing": True, "signing_mode": "ephemeral-diagnostic",
+            "preserved_inputs_verified": True, "source": self.source,
             "original_fixture": {"fixture": "droidds-original-homebrew-v2", "producer": "droidds-runtime-probe",
                 "action": "emit-homebrew", "input": self.input_identity, "producer_sources": RELEASE.producer_sources()},
             "manifest": copy.deepcopy(RELEASE.MANIFEST), "title_manifest": self.title, "elf": self.elf,
@@ -127,6 +128,72 @@ class TitleReleaseTests(unittest.TestCase):
                 self.prepare()
             self.assertFalse(self.output.exists())
             self.report[field] = original
+
+    def test_persistent_public_bundle_requires_and_retains_pinned_identity(self):
+        """CodexAstraUlt: Both publication stages bind the actual signer to policy."""
+        self.report.update(diagnostic_signing=False, signing_mode="persistent-public")
+        self.save()
+        policy = {"package": RELEASE.PACKAGE, "certificate_sha256": CERTIFICATE}
+        with mock.patch.object(RELEASE.SIGNING, "load_policy", return_value=policy) as pin:
+            RELEASE.prepare(self.build, self.output, self.sdk, RELEASE.TAG, COMMIT, True)
+            RELEASE.verify_bundle(self.output, self.sdk, RELEASE.TAG, COMMIT, True)
+        self.assertEqual(pin.call_count, 3)
+        self.assertEqual(json.loads((self.output / "BUILD_REPORT.json").read_text())["signing_mode"],
+                         "persistent-public")
+        self.assertEqual(self.signature.call_count, 3)
+
+    def test_ephemeral_or_private_identity_cannot_enter_publication(self):
+        """CodexAstraUlt: Fixture labels do not turn disposable/private keys into release keys."""
+        with self.assertRaisesRegex(ValueError, "persistent public signing"):
+            RELEASE.prepare(self.build, self.output, self.sdk, RELEASE.TAG, COMMIT, True)
+        self.assertFalse(self.output.exists())
+        self.prepare()
+        with self.assertRaisesRegex(ValueError, "persistent public signing"):
+            RELEASE.verify_bundle(self.output, self.sdk, RELEASE.TAG, COMMIT, True)
+        for mode, diagnostic in (("owner-private", False), ("persistent-public", True),
+                                 ("persistent-public", 0), (None, False)):
+            self.report.update(diagnostic_signing=diagnostic, signing_mode=mode)
+            self.save()
+            with self.subTest(mode=mode, diagnostic=diagnostic), self.assertRaises(ValueError):
+                RELEASE.prepare(self.build, self.base / "rejected", self.sdk, RELEASE.TAG, COMMIT)
+
+    def test_persistent_signer_does_not_admit_modified_private_input(self):
+        """CodexAstraUlt: A valid durable identity leaves authored-byte admission intact."""
+        self.report.update(diagnostic_signing=False, signing_mode="persistent-public")
+        self.contents["assets/original-title.cxi"] = b"unreviewed private title data"
+        self.save()
+        policy = {"package": RELEASE.PACKAGE, "certificate_sha256": CERTIFICATE}
+        with mock.patch.object(RELEASE.SIGNING, "load_policy", return_value=policy), \
+                self.assertRaisesRegex(ValueError, "original image"):
+            RELEASE.prepare(self.build, self.output, self.sdk, RELEASE.TAG, COMMIT, True)
+        self.assertFalse(self.output.exists())
+
+    def test_matching_forged_report_and_apk_signer_still_reject_pinned_mismatch(self):
+        """CodexAstraUlt: The signature and report may agree while both violate the pin."""
+        self.report.update(diagnostic_signing=False, signing_mode="persistent-public")
+        self.save()
+        wrong_policy = {"package": RELEASE.PACKAGE, "certificate_sha256": "e" * 64}
+        with mock.patch.object(RELEASE.SIGNING, "load_policy", return_value=wrong_policy), \
+                self.assertRaisesRegex(ValueError, "pinned public signing certificate"):
+            RELEASE.prepare(self.build, self.output, self.sdk, RELEASE.TAG, COMMIT, True)
+        self.assertFalse(self.output.exists())
+        self.prepare()
+        with mock.patch.object(RELEASE.SIGNING, "load_policy", return_value=wrong_policy), \
+                self.assertRaisesRegex(ValueError, "pinned public signing certificate"):
+            RELEASE.verify_bundle(self.output, self.sdk, RELEASE.TAG, COMMIT, True)
+
+    def test_missing_pin_or_wrong_package_fails_before_bundle_creation(self):
+        """CodexAstraUlt: An unset policy is a blocker, never permission for any signer."""
+        self.report.update(diagnostic_signing=False, signing_mode="persistent-public")
+        self.save()
+        with mock.patch.object(RELEASE.SIGNING, "load_policy", side_effect=ValueError("not configured")), \
+                self.assertRaisesRegex(ValueError, "not configured"):
+            RELEASE.prepare(self.build, self.output, self.sdk, RELEASE.TAG, COMMIT, True)
+        with mock.patch.object(RELEASE.SIGNING, "load_policy", return_value={
+                "package": "org.private.title", "certificate_sha256": CERTIFICATE}), \
+                self.assertRaisesRegex(ValueError, "pinned signing package"):
+            RELEASE.prepare(self.build, self.output, self.sdk, RELEASE.TAG, COMMIT, True)
+        self.assertFalse(self.output.exists())
 
     def test_changed_or_noninteractive_producer_and_private_fields_reject(self):
         saved = copy.deepcopy(self.report["original_fixture"])

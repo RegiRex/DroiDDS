@@ -1,5 +1,14 @@
 # Native Android direction
 
+<!-- CodexAstraUlt: Make the owner's clarified end-user workflow authoritative
+while preserving the earlier per-title validation and graphics findings. -->
+**Product clarification, November 28:** the target is one permanently signed
+Android app that opens, prepares/compiles and runs games on the Thor. The current
+host-prepared per-title APK is a validation path. Read
+[ON_DEVICE_NATIVE_APP_PLAN.md](ON_DEVICE_NATIVE_APP_PLAN.md) for the staged
+on-device architecture and [ANDROID_RELEASE_SIGNING.md](ANDROID_RELEASE_SIGNING.md)
+for stable signing. A laptop game copy is not part of the intended user flow.
+
 <!-- CodexAstraUlt: Extend the original version-specific research with the November audit, without rewriting its earlier evidence. -->
 **November 28 update:** the
 [renderer ownership audit](builds/0.0.8-renderer-ownership-audit.md) compares

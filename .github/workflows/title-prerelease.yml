@@ -39,7 +39,7 @@ jobs:
           import os, subprocess, sys
           from pathlib import Path
           sys.path.insert(0, "tools")
-          from prepare_title_release import identity, TAG
+          from prepare_title_release import identity, TAG, PACKAGE
           event, ref = os.environ["GITHUB_EVENT_NAME"], os.environ["GITHUB_REF"]
           # CodexAstraUlt: Main diagnostics use the reviewed policy version for
           # local bundle validation only; they do not claim a tag event.
@@ -52,6 +52,11 @@ jobs:
               actual = subprocess.check_output(["git", "rev-parse", "--verify", ref + "^{commit}"], text=True).strip()
               if actual != os.environ["GITHUB_SHA"]:
                   raise SystemExit("Release tag target differs from the triggering source commit")
+              # CodexAstraUlt: An unprovisioned signing identity stops publication
+              # before tool downloads/builds; main diagnostics need no secrets.
+              from android_public_signing import load_policy
+              if load_policy(require_configured=True)["package"] != PACKAGE:
+                  raise SystemExit("Persistent signer policy targets a different package")
           else:
               raise SystemExit("Only a reviewed tag push or main diagnostic dispatch is permitted")
           if not (Path("docs/releases") / (tag[1:] + ".md")).is_file():
@@ -163,17 +168,38 @@ jobs:
           validate_diagnostics(Path(sys.argv[1]).read_text())
           PY
           done
-      - name: Build signed installable original title candidate
-        id: apk
+      - name: Build disposable original title for main diagnostics only
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+        id: apk_diagnostic
         run: |
-          # CodexAstraUlt: Give renderer ownership/visibility corrections their own identity;
-          # the authored guest and all historical release artifacts stay fixed.
+          # CodexAstraUlt: Secret-free main validation retains an isolated key;
+          # its bundle cannot pass the persistent-key publication gate.
           python3 tools/build_android_title.py --preparation "$RUNNER_TEMP/title-preparation" --compilation "$RUNNER_TEMP/title-compilation" --output "$RUNNER_TEMP/title-android" --sdk "$ANDROID_HOME" --java-home "$JAVA_HOME_17_X64" --version-code 19 --jobs 2 --diagnostic-signing --diagnostic-fixture homebrew
+      - name: Build original title with the persistent release identity
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
+        id: apk
+        env:
+          # CodexAstraUlt: Only a reviewed tag's signing step receives the two
+          # secrets; none are jobwide, saved to GITHUB_ENV or uploaded as assets.
+          DROIDDS_ANDROID_RELEASE_KEYSTORE_B64: ${{ secrets.DROIDDS_ANDROID_RELEASE_KEYSTORE_B64 }}
+          DROIDDS_ANDROID_RELEASE_PASSWORD: ${{ secrets.DROIDDS_ANDROID_RELEASE_PASSWORD }}
+        run: |
+          python3 tools/android_public_signing.py restore --output "$RUNNER_TEMP/title-release-signer" --policy tools/android_public_signing.json --java-home "$JAVA_HOME_17_X64"
+          # CodexAstraUlt: The package signer needs the restored key file and
+          # password, not another encoded copy inherited by build processes.
+          unset DROIDDS_ANDROID_RELEASE_KEYSTORE_B64
+          python3 tools/build_android_title.py --preparation "$RUNNER_TEMP/title-preparation" --compilation "$RUNNER_TEMP/title-compilation" --output "$RUNNER_TEMP/title-android" --sdk "$ANDROID_HOME" --java-home "$JAVA_HOME_17_X64" --version-code 19 --jobs 2 --public-signing-profile "$RUNNER_TEMP/title-release-signer/signing-profile.json" --diagnostic-fixture homebrew
       - name: Verify and sanitize exactly four public assets
         id: bundle
         run: |
           export JAVA_HOME="$JAVA_HOME_17_X64"
-          python3 tools/prepare_title_release.py --build "$RUNNER_TEMP/title-android" --output "$RUNNER_TEMP/title-release" --sdk "$ANDROID_HOME" --tag "$RELEASE_TAG" --commit "$GITHUB_SHA"
+          # CodexAstraUlt: A tag's bundle is pinned independently of its build
+          # report; no missing-secret or certificate failure gets a fallback key.
+          signing=()
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            signing=(--require-persistent-signing)
+          fi
+          python3 tools/prepare_title_release.py --build "$RUNNER_TEMP/title-android" --output "$RUNNER_TEMP/title-release" --sdk "$ANDROID_HOME" --tag "$RELEASE_TAG" --commit "$GITHUB_SHA" "${signing[@]}"
       - name: Record bounded public gate outcomes
         if: always()
         env:
@@ -183,7 +209,7 @@ jobs:
           RUNTIME_OUTCOME: ${{ steps.runtime.outcome }}
           COMPILER_OUTCOME: ${{ steps.compiler.outcome }}
           FFI_OUTCOME: ${{ steps.ffi.outcome }}
-          APK_OUTCOME: ${{ steps.apk.outcome }}
+          APK_OUTCOME: ${{ steps.apk.outcome == 'skipped' && steps.apk_diagnostic.outcome || steps.apk.outcome }}
           BUNDLE_OUTCOME: ${{ steps.bundle.outcome }}
         run: |
           python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
@@ -254,9 +280,15 @@ jobs:
           if-no-files-found: error
           retention-days: 7
           compression-level: 0
-      - name: Remove only this job's ephemeral diagnostic key
+      - name: Remove only this job's temporary signing material
         if: always()
-        run: rm -f -- "$RUNNER_TEMP/title-android/diagnostic-title.keystore"
+        run: |
+          # CodexAstraUlt: Delete runner copies, never the owner's retained key
+          # or GitHub secret; fixed filenames prevent broad scratch deletion.
+          rm -f -- "$RUNNER_TEMP/title-android/diagnostic-title.keystore" "$RUNNER_TEMP/title-release-signer/release.keystore" "$RUNNER_TEMP/title-release-signer/signing-profile.json"
+          if [ -d "$RUNNER_TEMP/title-release-signer" ]; then
+            rmdir -- "$RUNNER_TEMP/title-release-signer"
+          fi
 
   publish:
     # CodexAstraUlt: A manual main build can never create or modify a release.
@@ -284,7 +316,7 @@ jobs:
           # CodexAstraUlt: Recheck the actual tag target before any release API.
           test "$(git rev-parse --verify "$GITHUB_REF^{commit}")" = "$GITHUB_SHA"
           export JAVA_HOME="$JAVA_HOME_17_X64"
-          python3 tools/prepare_title_release.py --verify-bundle "$RUNNER_TEMP/title-release-assets" --sdk "$ANDROID_HOME" --tag "$RELEASE_TAG" --commit "$GITHUB_SHA"
+          python3 tools/prepare_title_release.py --verify-bundle "$RUNNER_TEMP/title-release-assets" --sdk "$ANDROID_HOME" --tag "$RELEASE_TAG" --commit "$GITHUB_SHA" --require-persistent-signing
       - name: Create draft, verify actual uploaded bytes, then publish prerelease
         env:
           GH_TOKEN: ${{ github.token }}
@@ -308,5 +340,5 @@ jobs:
           gh release download "$RELEASE_TAG" --dir "$RUNNER_TEMP/title-upload-verification"
           cmp "$RUNNER_TEMP/title-release-assets/SHA256SUMS" "$RUNNER_TEMP/title-upload-verification/SHA256SUMS"
           export JAVA_HOME="$JAVA_HOME_17_X64"
-          python3 tools/prepare_title_release.py --verify-bundle "$RUNNER_TEMP/title-upload-verification" --sdk "$ANDROID_HOME" --tag "$RELEASE_TAG" --commit "$GITHUB_SHA"
+          python3 tools/prepare_title_release.py --verify-bundle "$RUNNER_TEMP/title-upload-verification" --sdk "$ANDROID_HOME" --tag "$RELEASE_TAG" --commit "$GITHUB_SHA" --require-persistent-signing
           gh release edit "$RELEASE_TAG" --draft=false --prerelease --latest=false

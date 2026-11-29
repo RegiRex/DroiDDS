@@ -1,5 +1,26 @@
 # DroiDDS working instructions
 
+<!-- CodexAstraUlt: Replace host-recovery-first guidance with the owner's
+confirmed single-app/on-device goal and permanent release identity. -->
+- For a new machine or lost local session, start with
+  [docs/NEW_LOCAL_SESSION_HANDOFF.md](docs/NEW_LOCAL_SESSION_HANDOFF.md).
+  The owner uses Omarchy, wants the old OS partition left unmounted, and has
+  installed the public code 19 test APK. Leave the game on the Thor; do not
+  require a laptop game copy or rebuild the old private title for this task.
+- Product target: one permanently signed app opens, prepares/compiles and runs
+  games on the Thor. Follow docs/ON_DEVICE_NATIVE_APP_PLAN.md. The existing
+  host-built, per-title APK is a validation prototype, not the final workflow.
+  The owner accepts whole-game compilation: ahead-of-time compilation on the
+  Thor is primary, with progress/resume/cache reuse. Do not replace this goal
+  with a primarily JIT-emulation app to avoid initial compilation time.
+  Keep public package `org.droidds.title.t000400000d5d0006` as the stable app ID;
+  future imported program IDs must be decoupled from this application ID.
+- Follow docs/ANDROID_RELEASE_SIGNING.md for permanent public signing. Private
+  key custody, owner backup, GitHub secrets and the reviewed public certificate
+  pin must actually be established before publication. Missing credentials must
+  fail, never generate a fallback key. Preserve the separate private Dark Moon
+  app/signer; a new public key cannot update an old unrelated signature.
+
 <!-- CodexAstraUlt: Make the new audit candidate authoritative for current work while preserving all earlier release evidence. -->
 - Current candidate is **0.0.8-preview.9/code 19**. Read
   docs/builds/0.0.8-renderer-ownership-audit.md for reproduced visibility,

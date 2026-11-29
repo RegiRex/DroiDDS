@@ -1,5 +1,17 @@
 # Build an Android title candidate
 
+<!-- CodexAstraUlt: Qualify the reuse-only path when an OS change may have
+removed the tool installation or private build artifacts. -->
+**Changed OS or missing prior chat:** first follow
+[NEW_LOCAL_SESSION_HANDOFF.md](NEW_LOCAL_SESSION_HANDOFF.md). The normal
+repackage-only instructions below assume the recorded tools, preparation,
+ARM64 compilation and signer survived and validate. Recover missing prerequisites
+before packaging; do not bypass admission or replace an installed title's key.
+The owner has now confirmed the final workflow is a single app that prepares
+games on the Thor. This document describes the historical per-title validation
+path, not an instruction to copy the game to the new laptop. Follow
+[the on-device plan](ON_DEVICE_NATIVE_APP_PLAN.md) for current product work.
+
 <!-- CodexAstraUlt: The next package target follows the ownership audit; retain the previous verified release as history. -->
 **Current verified candidate: 0.0.8-preview.9/code 19.** The
 [renderer audit/build record](builds/0.0.8-renderer-ownership-audit.md) tracks
