@@ -65,7 +65,7 @@ echo "== package"
 "$TOOLS/aapt2" compile --dir android/app/res -o "$OUT/res.zip"
 "$TOOLS/aapt2" link -I "$JAR" --manifest android/app/AndroidManifest.xml \
     --min-sdk-version "$MIN_API" --target-sdk-version "$TARGET_API" \
-    --version-code "$VERSION_CODE" --version-name "$VERSION_NAME" \
+    --version-code "$VERSION_CODE" --version-name "$VERSION_NAME" --replace-version \
     -0 arsc -o "$OUT/raw.apk" "$OUT/res.zip"
 # Libraries go in unpacked, so the system can use them straight from the APK.
 (cd "$OUT/stage" && zip -q -0 -r "$OUT/raw.apk" lib && zip -q -9 -r "$OUT/raw.apk" classes.dex assets)
@@ -77,6 +77,6 @@ echo "== sign"
     --out "$OUT/droidds.apk" "$OUT/aligned.apk"
 "$TOOLS/apksigner" verify --verbose --print-certs "$OUT/droidds.apk" > "$OUT/signature.txt"
 "$TOOLS/zipalign" -c -P 16 4 "$OUT/droidds.apk"
-"$TOOLS/aapt2" dump badging "$OUT/droidds.apk" | grep -E "^package:|^sdkVersion|^targetSdkVersion|^native-code|^uses-permission|launchable-activity" | tee "$OUT/badging.txt"
+"$TOOLS/aapt2" dump badging "$OUT/droidds.apk" | grep -E "^package:|^(min)?[sS]dkVersion|^targetSdkVersion|^native-code|^uses-permission|^application-label:|launchable-activity" | tee "$OUT/badging.txt"
 rm -f "$OUT/raw.apk" "$OUT/aligned.apk" "$OUT/res.zip"
 ls -l "$OUT/droidds.apk"
