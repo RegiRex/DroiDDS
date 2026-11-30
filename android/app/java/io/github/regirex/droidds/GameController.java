@@ -403,7 +403,8 @@ final class GameController {
 
     /** FableOne: One row per session in the shared log folder, and a copy of
      * the full report beside it, so runs can be compared without a cable.
-     * Each game keeps only its latest full report. */
+     * Each game keeps its latest full report, and the latest for each
+     * vertex shader setting. */
     private void logSession(String outcome, String error, String pace) {
         try {
             double seconds = timing.snapshot(SystemClock.elapsedRealtimeNanos()).workerWall / 1e9;
@@ -421,6 +422,11 @@ final class GameController {
             File folder = Storage.logs(application);
             if (folder != null && reportFile.isFile() && programId.matches("[0-9a-f]{16}")) {
                 Files.copy(reportFile.toPath(), new File(folder, "report-" + programId + ".json").toPath(),
+                        java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                // FableOne: also one per vertex shader setting, so a run on
+                // the CPU and a run on the GPU can be sent back together.
+                Files.copy(reportFile.toPath(),
+                        new File(folder, "report-" + programId + "-" + sessionOptions.vertexPolicyName() + ".json").toPath(),
                         java.nio.file.StandardCopyOption.REPLACE_EXISTING);
             }
         } catch (Exception ignored) { /* logging never fails a session */ }

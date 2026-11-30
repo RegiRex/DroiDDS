@@ -912,6 +912,13 @@ fn gpu_shading_survives_a_driver_that_refuses_the_interpreting_shader() {
         count("placed_vertex_draws"),
         count("gpu_vertex_deferred_draws")
     );
+    // FableOne: the authored game presents both screens by display transfer.
+    let shapes = report["gpu"]["transfer_shapes"]["shapes"]
+        .as_array()
+        .unwrap();
+    assert!(shapes
+        .iter()
+        .any(|shape| shape["kind"] == "display" && shape["calls"].as_u64().unwrap() > 0));
     println!(
         "DroiDDS refused-interpreter fallback: GPU draws={}, handed to the CPU={}",
         gpu["gpu_vertex_draws"], gpu["gpu_vertex_deferred_draws"]

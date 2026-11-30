@@ -21,10 +21,10 @@ How DroiDDS is put together. Parts marked *planned* do not exist yet.
 | Part | Where | State |
 | --- | --- | --- |
 | ROM reading and function discovery | `vendor/3dsrecomp` | Works. Upstream code, lightly patched. |
-| Recompiler: ARM/Thumb to machine code | `crates/droidds-recompiler` | Works on x86-64 and on ARM64 Linux, checked against the interpreter on both. Not yet run on Android. |
+| Recompiler: ARM/Thumb to machine code | `crates/droidds-recompiler` | Works on x86-64 and on ARM64 Linux, checked against the interpreter on both. On the Thor, 0.1.0-alpha.2 recompiled Dark Moon and ran it for 105 s with no errors (2026-11-29). |
 | Game runtime | `vendor/zakuro`, `crates/droidds-title-runtime` | Works. `Session::open_game` runs a ROM from a recompiled image; there is no other way in. |
 | Boundary the app calls | `crates/droidds-title-player` | Works and tested: inspect a ROM, recompile it with progress and cancel, open a game, run frames, pause, report. |
-| Android app | `android/app`, `android/build.sh` | Built and signed in GitHub Actions. A library screen (add, recompile, play, remove), a file browser, and the game screen. First published as 0.1.0-alpha.1; not yet confirmed on the Thor. |
+| Android app | `android/app`, `android/build.sh` | Built and signed in GitHub Actions. A library screen (add, recompile, play, remove), a file browser, and the game screen. First published as 0.1.0-alpha.1; 0.1.0-alpha.2 added, recompiled and ran Dark Moon on the Thor (2026-11-29). |
 | Authored test games | `crates/droidds-runtime-probe` | Two small original 3DS programs the tests run. |
 
 The PC pipeline (C generation, desktop compilation, per-game APK packaging
@@ -64,7 +64,7 @@ lets one app hold many games.
 | Recompiled image | App-private, no-backup area, one file per game | Disposable; remade on demand |
 | Saves | `saves/` in the data folder the owner chose, else app storage; one folder per game | Never removed by the app |
 | Library list | App-private, small | Rebuilt by adding games again |
-| Logs | `logs/` in the chosen data folder, else `DroiDDS/` in shared storage: `recompiles.csv`, `sessions.csv`, one `report-<game>.json` per game | Small; the tables grow a row per run |
+| Logs | `logs/` in the chosen data folder, else `DroiDDS/` in shared storage: `recompiles.csv`, `sessions.csv`, one `report-<game>.json` per game and one per vertex shader setting | Small; the tables grow a row per run |
 
 ## Known hard parts
 
@@ -74,9 +74,13 @@ lets one app hold many games.
   and drawn through an Android Bitmap, pipelines compiled on the frame path.
   This is the main obstacle to playability and is independent of the
   recompiler.
-- **The Thor's GPU driver.** Running vertex shaders on the GPU fails pipeline
-  creation on the stock driver. Peanuts Native documents several bugs in that
-  exact driver version.
+- **The Thor's GPU driver.** In November the stock driver refused the
+  pipeline for `shade.vert`, the shader that interprets a game's vertex
+  program on the GPU while the program's own translated shader is prepared
+  (Vulkan result -13). Since 0.1.1 a refusal sends those draws to the CPU and
+  only translated programs are shaded on the GPU. Whether the driver accepts
+  the translated shaders is not yet known. Peanuts Native documents several
+  bugs in that exact driver version.
 - **Code size.** The recompiler currently emits roughly 135 bytes of ARM64
   per guest instruction on a deliberately heavy synthetic mix. A large game
   would be a few hundred megabytes. Reducing this is planned work.

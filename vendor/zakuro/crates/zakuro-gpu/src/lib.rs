@@ -36,7 +36,7 @@ pub use raster::hardware::HardwareDiagnostics;
 // either raster backend and do not expose per-draw inputs or growing history.
 pub use raster::VertexProcessingDiagnostics;
 // CodexAstraUlt: Expose read-only host totals without changing transfer inputs.
-pub use transfer_work::{DisplayTransferDiagnostics, TextureCopyDiagnostics, TransferProcessingDiagnostics};
+pub use transfer_work::{DisplayTransferDiagnostics, TextureCopyDiagnostics, TransferProcessingDiagnostics, TransferShape, TransferShapes};
 
 /// CodexAstraUlt: Select vertex processing per renderer before pipelines start;
 /// Automatic preserves the existing environment/device heuristic. This does not
@@ -231,6 +231,8 @@ pub struct Gpu {
     pub busy: std::time::Duration,
     // CodexAstraUlt: Bounded host-only transfer observations are not GPU state.
     transfer_work: TransferProcessingDiagnostics,
+    /// FableOne: which transfers the title asks for, see TransferShapes.
+    transfer_shapes: TransferShapes,
     /// decoded textures and the lighting tables, kept across draws.
     resources: raster::Resources,
     /// frame interpolation's record of the draws, none while it is off.
@@ -268,6 +270,7 @@ impl Gpu {
             vertices_drawn: 0,
             busy: std::time::Duration::ZERO,
             transfer_work: TransferProcessingDiagnostics::default(),
+            transfer_shapes: TransferShapes::default(),
             resources: raster::Resources::default(),
             interpolation: None,
         }
@@ -419,10 +422,14 @@ impl Gpu {
         // CodexAstraUlt: Time one natural request, including empty/fallback
         // returns. The unchanged inner path retains all memory and GPU effects.
         let started = std::time::Instant::now();
+        let accepted = self.transfer_work.display.hardware_accepted;
         self.display_transfer_inner(memory, input_paddr, output_paddr, input_dimensions, output_dimensions, flags);
         let work = &mut self.transfer_work.display;
         work.calls = work.calls.saturating_add(1);
         work.wall = work.wall.saturating_add(started.elapsed());
+        // FableOne: note the request's shape and which side did it.
+        let on_gpu = work.hardware_accepted != accepted;
+        self.transfer_shapes.record(true, on_gpu, input_paddr, output_paddr, [input_dimensions, output_dimensions, flags], started.elapsed());
     }
 
     // CodexAstraUlt: The wrapper records total time even when the original
@@ -652,6 +659,8 @@ impl Gpu {
         let work = &mut self.transfer_work.texture;
         work.calls = work.calls.saturating_add(1);
         work.wall = work.wall.saturating_add(started.elapsed());
+        // FableOne: note the request's shape; the CPU does every texture copy.
+        self.transfer_shapes.record(false, false, input_paddr, output_paddr, [size, input_gap, output_gap], started.elapsed());
     }
 
     // CodexAstraUlt: Preserve the existing stride, overlap and short-tail
@@ -746,6 +755,11 @@ impl Gpu {
 
     /// CodexAstraUlt: Export fixed lifetime totals only when reporting; callers
     /// must not add these nested transfer scopes to their enclosing GSP time.
+    /// FableOne: the kinds of transfer the title has asked for so far.
+    pub fn transfer_shapes(&self) -> &TransferShapes {
+        &self.transfer_shapes
+    }
+
     pub fn transfer_processing_diagnostics(&self) -> &TransferProcessingDiagnostics {
         &self.transfer_work
     }

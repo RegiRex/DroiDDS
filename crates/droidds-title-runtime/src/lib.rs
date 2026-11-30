@@ -577,6 +577,25 @@ impl Session {
         // and its copy phase includes allocation, reads, conversion and writes.
         let transfer = self.system.gpu.transfer_processing_diagnostics();
         let nanos = |wall: std::time::Duration| wall.as_nanos().min(u64::MAX as u128) as u64;
+        // FableOne: The transfer requests the game repeats, most time first,
+        // so the next change targets the ones that cost the most. The three
+        // words are the request's own: sizes and flags, or bytes and gaps.
+        let shapes = self.system.gpu.transfer_shapes();
+        let mut listed: Vec<_> = shapes.shapes.iter().collect();
+        listed.sort_by_key(|shape| std::cmp::Reverse(shape.wall));
+        report["gpu"]["transfer_shapes"] = json!({
+            "other_calls":shapes.other_calls,
+            "other_wall_nanoseconds":nanos(shapes.other_wall),
+            "shapes":listed.iter().map(|shape| json!({
+                "kind":if shape.display {"display"} else {"texture"},
+                "on_gpu":shape.on_gpu,
+                "input":format!("{:08x}", shape.input),
+                "output":format!("{:08x}", shape.output),
+                "words":shape.words.map(|word| format!("{word:08x}")),
+                "calls":shape.calls,
+                "wall_nanoseconds":nanos(shape.wall),
+            })).collect::<Vec<_>>(),
+        });
         report["gpu"]["transfer_processing"] = json!({
             "display": {
                 "calls":transfer.display.calls,

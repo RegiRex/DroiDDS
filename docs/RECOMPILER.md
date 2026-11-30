@@ -73,9 +73,11 @@ each break was caught.
 
 ## Limits today
 
-- **ARM64 output has run on ARM64 Linux, not yet on Android.** GitHub's ARM64
-  runner passes the same comparison tests and plays the authored game from a
-  recompiled image (first run 2026-11-28). The Thor itself is still untested.
+- **On the Thor, one game and one run so far.** 0.1.0-alpha.2 recompiled
+  Luigi's Mansion: Dark Moon on the device and ran it for 105 s with no
+  errors; 99.52% of guest instructions ran as recompiled code (2026-11-29,
+  `docs/logs/device-runs.csv`). GitHub's ARM64 runner passes the comparison
+  tests on every push.
 - Only a game's main executable is recompiled. Loadable modules are
   interpreted.
 - The code is large: about 135 bytes per guest instruction on the synthetic

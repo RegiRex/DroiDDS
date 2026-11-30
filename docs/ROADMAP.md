@@ -1,7 +1,7 @@
 # Roadmap
 
 What is done, what is next, and what each step has to show before the next
-one starts. Updated 2026-11-28.
+one starts. Updated 2026-11-30.
 
 ## Milestones
 
@@ -13,7 +13,7 @@ one starts. Updated 2026-11-28.
 | 4 | Library app | Add a ROM, recompile with progress, play, on the Thor | **Done.** 0.1.0-alpha.2 added, recompiled and ran Dark Moon on the Thor (2026-11-29) |
 | 5 | Dark Moon recompiles and boots on the Thor | A real game through the whole in-app path; measured time and size | Ran 105 s natively with no errors at 21.45% speed. Recompile time and size not yet reported (they are in the device's `recompiles.csv`) |
 | 6 | Direct display | Frames go to the screen through Vulkan, not through a Bitmap | Not started |
-| 7 | Graphics speed | GPU vertex shaders working on the Thor; pipelines off the frame path | Not started |
+| 7 | Graphics speed | GPU vertex shaders working on the Thor; pipelines off the frame path | Started in 0.1.1: CPU vertex shaders are compiled, and the GPU setting falls back instead of stopping. Neither has run on the Thor |
 | 8 | Playable segment | Dark Moon playable for a defined stretch at full speed with sound and saves | Not started |
 
 ## Next tasks
@@ -29,6 +29,21 @@ From the first device run (see `docs/logs/device-runs.csv`):
   The PC-built code interpreted 0.2 million in a similar run, so the new
   recompiler is missing some entry points the C route had. Compare the entry
   tables for the same code.
+
+What 0.1.1 does about it, and what it leaves (2026-11-30):
+
+- Vertex shaders the CPU runs are compiled by the runtime's own shader
+  compiler, about six times faster than the interpreter on a PC. Unmeasured
+  on the Thor.
+- With vertex shaders set to GPU, a driver that refuses `shade.vert` no
+  longer ends the session. **The owner's GPU run of 0.1.1 decides what comes
+  next**: if translated shaders work on the Thor, Automatic should choose the
+  GPU there; if not, the report's pipeline failure says which stage to look at.
+- **Display transfers and texture copies (about 32 s) are untouched.** Most
+  of that time is waiting for the GPU to hand pixels back. 0.1.1 reports
+  which requests the game repeats (`gpu.transfer_shapes`); design the fix
+  from that table, not from guesses. Texture copies are all done on the CPU
+  today.
 
 The earlier list:
 
