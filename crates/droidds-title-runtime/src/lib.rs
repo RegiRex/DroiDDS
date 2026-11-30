@@ -505,6 +505,11 @@ impl Session {
             "vertex_shading_on_gpu":gpu.vertex_shading_on_gpu,
             "vertex_shading_policy":gpu.vertex_shading_policy.as_str(),
             "gpu_vertex_draws":gpu.gpu_vertex_draws,"placed_vertex_draws":gpu.placed_vertex_draws,
+            // FableOne: whether the driver refused the interpreting vertex
+            // shader, and how many draws went back to the CPU because of it.
+            "vertex_interpreter_rejected":gpu.vertex_interpreter_rejected,
+            "gpu_vertex_deferred_draws":gpu.gpu_vertex_deferred_draws,
+            "last_resource_limit":gpu.last_resource_limit,
             "dynamic_blend":gpu.dynamic_blend,"dynamic_logic_op":gpu.dynamic_logic_op,
             "last_error":gpu.last_error.as_ref().map(|value|value.chars().take(256).collect::<String>())});
             // CodexAstraUlt: Keep the first actual pipeline failure in each

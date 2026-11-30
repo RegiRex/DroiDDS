@@ -60,5 +60,15 @@ jobs:
           export XDG_RUNTIME_DIR="$RUNNER_TEMP/droidds-vulkan"
           mkdir -m 700 -p "$XDG_RUNTIME_DIR"
           cargo test --locked -p zakuro-core -p zakuro-fs -p zakuro-gpu
+          # FableOne: the authored game drawn through Vulkan with each way of
+          # shading vertices, and with a driver that refuses the interpreting
+          # vertex shader as the Thor's does.
+          cargo test --locked -p droidds-title-runtime --features vulkan-tests -- --test-threads=1 vulkan refuses
+      # FableOne: compiled vertex shaders against the shader interpreter, on
+      # both processors, then how fast each is on this machine.
+      - name: Compiled vertex shaders
+        run: |
+          cargo test --locked --release -p zakuro-gpu --features jit --lib shader
+          cargo test --locked --release -p zakuro-gpu --features jit --lib shader -- --ignored --nocapture compiled
       - name: Speed and size
         run: cargo test --locked --release -p droidds-recompiler -- --ignored --nocapture throughput

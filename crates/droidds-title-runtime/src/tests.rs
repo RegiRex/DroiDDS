@@ -856,6 +856,69 @@ fn generic_native_vulkan_session_matches_original_image_and_audio_oracles() {
     fixture.preserved();
 }
 
+// FableOne: The Thor's driver refuses the vertex shader that interprets a
+// game's program on the GPU. This makes every driver refuse it and checks
+// that the session carries on: draws go to the CPU until the program's own
+// translated shader is ready, then to the GPU, and the pictures are the ones
+// plain CPU shading gives.
+#[cfg(feature = "vulkan-tests")]
+#[test]
+fn gpu_shading_survives_a_driver_that_refuses_the_interpreting_shader() {
+    let _serial = SERIAL.lock().unwrap();
+    let fixture = Fixture::new(homebrew::fixture::image(), true);
+    let input = InputState {
+        buttons: PadState::A | PadState::LEFT | PadState::DOWN,
+        touch: Some((33, 44)),
+        ..InputState::default()
+    };
+    const ROUNDS: usize = 40;
+    let play = |vertex_shading| {
+        let mut session = fixture
+            .open_with(&fixture.data, true, true, vertex_shading)
+            .unwrap();
+        let mut pictures = Vec::new();
+        for _ in 0..ROUNDS {
+            let frame = four_frames(&mut session, input);
+            pictures.push((frame.top.unwrap(), frame.bottom.unwrap()));
+            // the translated shader is made on another thread
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        (pictures, session.report())
+    };
+    let (expected, _) = play(VertexShading::Cpu);
+    std::env::set_var("DROIDDS_REJECT_VERTEX_INTERPRETER", "1");
+    let (pictures, report) = play(VertexShading::Gpu);
+    std::env::remove_var("DROIDDS_REJECT_VERTEX_INTERPRETER");
+    assert!(pictures == expected, "pictures differ from CPU shading");
+    let gpu = &report["gpu"]["hardware"];
+    assert_eq!(gpu["vertex_shading_on_gpu"], true);
+    assert_eq!(gpu["vertex_interpreter_rejected"], true);
+    assert_eq!(gpu["draw_errors"], 0);
+    assert_eq!(gpu["last_error"], serde_json::Value::Null);
+    assert_eq!(gpu["software_raster_fallbacks"], 0);
+    assert_eq!(
+        gpu["pipeline_failures"]["foreground"]["vertex_stage"],
+        "interpreted"
+    );
+    let count = |name: &str| gpu[name].as_u64().unwrap();
+    // the first draws went back to the CPU, later ones ran translated
+    assert!(count("gpu_vertex_deferred_draws") > 0);
+    assert!(count("gpu_vertex_draws") > 0);
+    assert_eq!(
+        count("recorded_draws"),
+        count("gpu_vertex_draws") + count("placed_vertex_draws")
+    );
+    assert_eq!(
+        count("placed_vertex_draws"),
+        count("gpu_vertex_deferred_draws")
+    );
+    println!(
+        "DroiDDS refused-interpreter fallback: GPU draws={}, handed to the CPU={}",
+        gpu["gpu_vertex_draws"], gpu["gpu_vertex_deferred_draws"]
+    );
+    fixture.preserved();
+}
+
 #[cfg(feature = "vulkan-tests")]
 fn native_vulkan_oracle(fixture: &Fixture, vertex_shading: VertexShading) {
     let mut session = fixture

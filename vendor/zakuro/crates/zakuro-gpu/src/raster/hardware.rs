@@ -40,6 +40,12 @@ use hasher::{QuickMap, QuickSet};
 mod hasher;
 
 const SHADE_SPIRV: &[u8] = include_bytes!("../../shaders/shade.vert.spv");
+
+/// FableOne: what a draw is refused with when the GPU cannot shade it yet and
+/// the CPU should: the driver turned down shade.vert, the stand-in that
+/// interprets a title's program, and the program's own translation or its
+/// pipeline is not ready. It is not a failure, and is not counted as one.
+pub(crate) const SHADE_ON_CPU: &str = "the GPU has no shader ready for this draw";
 const VERTEX_SPIRV: &[u8] = include_bytes!("../../shaders/raster.vert.spv");
 const FRAGMENT_SPIRV: &[u8] = include_bytes!("../../shaders/raster.frag.spv");
 /// raster.frag built with WRITES_DEPTH, for the draws whose depth the
@@ -1193,6 +1199,13 @@ pub struct HardwareDiagnostics {
     // processing from already transformed input. Placed input can include CPU
     // geometry output; these are draw counts, not shader invocations or vertices.
     pub gpu_vertex_draws: u64,
+    // FableOne: draws handed back to the CPU because the driver rejected the
+    // interpreting vertex shader and the translated one was not ready, and
+    // whether that rejection happened at all.
+    pub gpu_vertex_deferred_draws: u64,
+    /// FableOne: the budget most recently reached, see resource_limit.
+    pub last_resource_limit: Option<String>,
+    pub vertex_interpreter_rejected: bool,
     pub placed_vertex_draws: u64,
     pub submissions: u64,
     // CodexAstraUlt: Count only accepted tiled transfers taking the lazy path
@@ -1654,6 +1667,13 @@ pub struct Hardware {
     shades: bool,
     /// whether programs are translated rather than interpreted.
     translates: bool,
+    /// FableOne: set once the driver refuses a pipeline whose vertex stage is
+    /// shade.vert, as the Thor's does. From then on only translated programs
+    /// are shaded on the GPU and every other draw goes back to the CPU.
+    interpreter_rejected: bool,
+    /// FableOne: makes every such pipeline fail, for tests and for trying the
+    /// fallback on a driver that accepts shade.vert.
+    rejects_interpreter: bool,
     /// what a surface's memory was read into last, the next read's buffer.
     scratch: Vec<u8>,
     /// the programs seen and how far their translation got.
@@ -2005,6 +2025,8 @@ impl Hardware {
                 translates: std::env::var_os("ZAKURO_INTERPRET_SHADERS").is_none(),
                 scratch: Vec::new(),
                 translated: QuickMap::default(),
+                interpreter_rejected: false,
+                rejects_interpreter: std::env::var_os("DROIDDS_REJECT_VERTEX_INTERPRETER").is_some(),
                 last_translation: None,
                 modules: HashMap::new(),
                 module_identities: [
@@ -3222,7 +3244,10 @@ impl Hardware {
 
     fn resource_limit(&mut self, detail: &str) {
         self.diagnostics.resource_limit_events = self.diagnostics.resource_limit_events.saturating_add(1);
-        self.diagnostics.last_error = Some(format!("DroidDS renderer resource budget reached: {detail}"));
+        // FableOne: a budget reached is recorded on its own. It used to be
+        // written to last_error, which ends the game's session, although every
+        // caller carries on drawing through a stand-in or on the CPU.
+        self.diagnostics.last_resource_limit = Some(detail.to_owned());
     }
 
     // CodexAstraUlt: Construct a fixed snapshot only after a meaningful driver
@@ -3251,16 +3276,31 @@ impl Hardware {
         }
         let modules = [self.vertex_module(key.vertex), fragment_module(self.fragment_modules(), &key)];
         let started = std::time::Instant::now();
-        let pipeline = compile_pipeline(
-            &self.device,
-            self.pipeline_cache,
-            self.layout,
-            modules,
-            &key,
-            vk::PipelineCreateFlags::empty(),
-            self.dynamic,
-        ).map_err(|error| {
+        let interpreted = key.vertex == VertexStage::Interpreted;
+        let made = if interpreted && self.rejects_interpreter {
+            Err(vk::Result::ERROR_UNKNOWN)
+        } else {
+            compile_pipeline(
+                &self.device,
+                self.pipeline_cache,
+                self.layout,
+                modules,
+                &key,
+                vk::PipelineCreateFlags::empty(),
+                self.dynamic,
+            )
+        };
+        let pipeline = made.map_err(|error| {
             self.pipeline_failed(PipelineAttempt::Foreground, &key, vk::PipelineCreateFlags::empty(), error);
+            // FableOne: the same fragment stage and state draw what the CPU
+            // places, so a refusal here is put down to shade.vert. Running
+            // out of memory says nothing about the shader.
+            let memory = matches!(error, vk::Result::ERROR_OUT_OF_HOST_MEMORY | vk::Result::ERROR_OUT_OF_DEVICE_MEMORY);
+            if interpreted && !memory && !self.interpreter_rejected {
+                self.interpreter_rejected = true;
+                self.diagnostics.vertex_interpreter_rejected = true;
+                log::warn!("the driver refused the interpreting vertex shader, {error}; only translated programs are shaded on the GPU from here");
+            }
             format!("could not create a pipeline, {error}")
         })?;
         log::debug!(
@@ -3309,6 +3349,52 @@ impl Hardware {
     /// translated does not have its interpreted pipeline asked for, it
     /// would not be used for long.
     fn pipeline_for(&mut self, key: PipelineKey, translating: bool) -> Result<vk::Pipeline, String> {
+        // FableOne: once shade.vert is known to be refused nothing asks for
+        // it again, and the draw that found out is handed to the CPU too.
+        if key.vertex == VertexStage::Placed {
+            return self.pipeline_with_stand_ins(key, translating);
+        }
+        if !self.interpreter_rejected {
+            let found = self.pipeline_with_stand_ins(key, translating);
+            if found.is_ok() || !self.interpreter_rejected {
+                return found;
+            }
+        }
+        self.pipeline_without_interpreter(key)
+    }
+
+    /// FableOne: the pipeline for a draw the GPU shades when shade.vert cannot
+    /// be used: the one made for exactly this key if it is there, and
+    /// otherwise none, with the compiler asked to make it for later draws.
+    fn pipeline_without_interpreter(&mut self, key: PipelineKey) -> Result<vk::Pipeline, String> {
+        if let VertexStage::Translated(_) = key.vertex {
+            if let Some((last, pipeline)) = self.last_pipeline {
+                if last == key {
+                    return Ok(pipeline);
+                }
+            }
+            if let Some(&pipeline) = self.pipelines.get(&key) {
+                self.last_pipeline = Some((key, pipeline));
+                return Ok(pipeline);
+            }
+            if !self.compiler.asked.contains(&key) && self.compiler.asked.len() < self.limits.requests && self.pipeline_room() {
+                if let Some(pipeline) = self.cached(key) {
+                    return Ok(pipeline);
+                }
+                self.compiler.asked.insert(key);
+                // made right here when waiting for it
+                if !self.hand(Job::Compile(key, self.vertex_module(key.vertex))) {
+                    self.compiler.asked.remove(&key);
+                }
+                if let Some(&pipeline) = self.pipelines.get(&key) {
+                    return Ok(pipeline);
+                }
+            }
+        }
+        Err(SHADE_ON_CPU.to_owned())
+    }
+
+    fn pipeline_with_stand_ins(&mut self, key: PipelineKey, translating: bool) -> Result<vk::Pipeline, String> {
         let vertex = match key.vertex {
             VertexStage::Placed => VertexStage::Placed,
             _ => VertexStage::Interpreted,
@@ -3921,6 +4007,12 @@ impl Hardware {
     // and pipeline failures that the caller can accurately render in software.
     pub(super) fn draw<M: GpuMemory>(&mut self, memory: &mut M, draw: &Draw) -> Result<(), String> {
         let result = self.draw_inner(memory, draw);
+        // FableOne: a draw handed back to the CPU is counted on its own; the
+        // game's session treats a counted draw error as fatal.
+        if result.as_ref().is_err_and(|error| error.as_str() == SHADE_ON_CPU) {
+            self.diagnostics.gpu_vertex_deferred_draws = self.diagnostics.gpu_vertex_deferred_draws.saturating_add(1);
+            return result;
+        }
         if let Err(error) = &result {
             self.diagnostics.draw_errors = self.diagnostics.draw_errors.saturating_add(1);
             self.diagnostics.last_error = Some(error.chars().take(256).collect());
@@ -4067,8 +4159,15 @@ impl Hardware {
                 (indices.len(), offsets, None, (VertexStage::Placed, false))
             }
             Geometry::Shaded(shading) => {
+                // FableOne: with shade.vert refused, a program with no
+                // translation yet goes back to the CPU before its inputs
+                // are copied for the GPU.
+                let stage = self.vertex_stage(shading);
+                if self.interpreter_rejected && !matches!(stage.0, VertexStage::Translated(_)) {
+                    return Err(SHADE_ON_CPU.to_owned());
+                }
                 let staged = self.stage_shading(memory, shading, depth_map)?;
-                (shading.indices.len(), (0, 0), Some(staged), self.vertex_stage(shading))
+                (shading.indices.len(), (0, 0), Some(staged), stage)
             }
         };
 

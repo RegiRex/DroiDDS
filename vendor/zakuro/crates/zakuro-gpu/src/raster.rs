@@ -2664,6 +2664,9 @@ fn rasterize<M: GpuMemory>(registers: &[u32], memory: &mut M, resources: &mut Re
             resources.triangles = assembled;
             match drawn {
                 Ok(()) => return Some(triangles),
+                // FableOne: expected while a program's own shader is being
+                // made, and not worth a log line a draw.
+                Err(error) if error == hardware::SHADE_ON_CPU => {}
                 Err(error) => log::error!("the GPU could not shade, {error}, shading on the CPU"),
             }
         }
