@@ -30,7 +30,10 @@ zakuro-cpu = { git = "https://github.com/fearkov/zakuro", rev = "412900a5a020301
 zakuro-common = { git = "https://github.com/fearkov/zakuro", rev = "412900a5a020301da15c1cc382585e05a489a535" }
 zakuro-core = { path = "vendor/zakuro/crates/zakuro-core" }
 zakuro-fs = { path = "vendor/zakuro/crates/zakuro-fs", features = ["testing"] }
-zakuro-gpu = { path = "vendor/zakuro/crates/zakuro-gpu", default-features = false, features = ["vulkan"] }
+# FableOne: "jit" compiles the vertex shaders the CPU runs to machine code
+# instead of interpreting them. The Thor's first run spent 28 of 103 seconds
+# interpreting them.
+zakuro-gpu = { path = "vendor/zakuro/crates/zakuro-gpu", default-features = false, features = ["vulkan", "jit"] }
 log = "0.4"
 thiserror = "2"
 bitflags = { version = "2", features = ["serde"] }

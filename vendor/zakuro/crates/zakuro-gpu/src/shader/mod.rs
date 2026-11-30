@@ -660,11 +660,30 @@ pub(crate) fn run_vertices_with<T>(
     if std::mem::size_of::<T>() >= std::mem::size_of::<[Vec4; OUTPUT_REGISTERS]>() {
         return run_vertices(unit, inputs).into_iter().map(then).collect();
     }
+    // FableOne: With the compiler built in, a program that has compiled code
+    // is shaded by it a slice at a time into scratch on the stack; one that is
+    // still compiling, or cannot be compiled, takes the compact interpreter
+    // path below instead of the draw-sized vector it used to fall back to.
     #[cfg(feature = "jit")]
-    {
-        run_vertices(unit, inputs).into_iter().map(then).collect()
+    if !log::log_enabled!(target: "zakuro_gpu::shader::nan", log::Level::Trace) {
+        if let Some((compiled, program)) = jit::ready(unit) {
+            const SLICE: usize = 64;
+            let (mut blocks, mut forks) = (Vec::with_capacity(16), Vec::new());
+            let mut uniforms = None;
+            let mut mapped = Vec::with_capacity(inputs.len());
+            let mut then = then;
+            for inputs in inputs.chunks(SLICE) {
+                let mut outputs = [[ZERO; OUTPUT_REGISTERS]; SLICE];
+                let outputs = &mut outputs[..inputs.len()];
+                jit::run_vertices(&compiled, unit, program, inputs, outputs, |inputs, outputs| {
+                    let uniforms = uniforms.get_or_insert_with(|| batch::Uniforms::new(unit));
+                    batch::run(unit, uniforms, program, inputs, outputs, &mut blocks, &mut forks);
+                });
+                mapped.extend(outputs.iter().copied().map(&mut then));
+            }
+            return mapped;
+        }
     }
-    #[cfg(not(feature = "jit"))]
     {
         let decoded;
         let program = match &unit.decoded {
@@ -714,11 +733,12 @@ pub(crate) fn run_vertices_projected<const N: usize, T>(
         projection.map(|source| outputs.as_flattened().get(source as usize).copied()
             .unwrap_or(if source == 65 { 1.0 } else { 0.0 }))
     };
+    // FableOne: compiled programs go through run_vertices_with, which uses
+    // them; the rest keep the compact interpreter path.
     #[cfg(feature = "jit")]
-    {
-        run_vertices_with(unit, inputs, |outputs| then(from_full(outputs)))
+    if jit::ready(unit).is_some() {
+        return run_vertices_with(unit, inputs, |outputs| then(from_full(outputs)));
     }
-    #[cfg(not(feature = "jit"))]
     {
         if log::log_enabled!(target: "zakuro_gpu::shader::nan", log::Level::Trace) {
             return run_vertices_with(unit, inputs, |outputs| then(from_full(outputs)));

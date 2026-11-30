@@ -280,16 +280,52 @@ pub(super) fn compiled(unit: &ShaderUnit, program: &Arc<Program>) -> Option<Arc<
     }
     kept.insert(key, Slot::Compiling);
     drop(kept);
-    let program = program.clone();
-    let spawned = std::thread::Builder::new().name("shader jit".to_owned()).spawn(move || {
-        let found = compile_logged(&program, key.1);
-        codes().insert(key, Slot::Done(found));
-    });
-    if let Err(error) = spawned {
-        log::warn!("could not start compiling a shader, {error}");
+    // FableOne: Upstream started one thread per program seen. One worker
+    // takes them in turn instead, so a scene that brings many new programs at
+    // once cannot take the game's cores; the interpreter shades meanwhile.
+    if worker().send((program.clone(), key)).is_err() {
+        log::warn!("could not hand a shader to the compiling thread");
         codes().insert(key, Slot::Done(None));
     }
     None
+}
+
+/// FableOne: the one thread that compiles programs, started the first time
+/// one is wanted. If it cannot start, the channel has no receiver and every
+/// program stays with the interpreter.
+fn worker() -> std::sync::mpsc::Sender<(Arc<Program>, (u64, u32))> {
+    type Work = (Arc<Program>, (u64, u32));
+    static WORKER: OnceLock<Mutex<std::sync::mpsc::Sender<Work>>> = OnceLock::new();
+    WORKER
+        .get_or_init(|| {
+            let (sender, receiver) = std::sync::mpsc::channel::<Work>();
+            let spawned = std::thread::Builder::new().name("shader jit".to_owned()).spawn(move || {
+                for (program, key) in receiver {
+                    // a panic inside the code generator or the system's
+                    // executable memory leaves this one program interpreted
+                    let found = std::panic::catch_unwind(|| compile_logged(&program, key.1)).unwrap_or_else(|_| {
+                        log::warn!("compiling the program {:016X} panicked, it stays interpreted", key.0);
+                        None
+                    });
+                    codes().insert(key, Slot::Done(found));
+                }
+            });
+            if let Err(error) = spawned {
+                log::warn!("could not start the thread that compiles shaders, {error}");
+            }
+            Mutex::new(sender)
+        })
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .clone()
+}
+
+/// FableOne: the unit's compiled program together with the decoded program it
+/// was made from, none while the interpreter should shade. Lets the compact
+/// output paths choose per draw instead of per build.
+pub(super) fn ready(unit: &ShaderUnit) -> Option<(Arc<Compiled>, &Arc<Program>)> {
+    let program = unit.decoded.as_ref()?;
+    Some((compiled(unit, program)?, program))
 }
 
 /// compiles the program for an entry point, saying why not when it can't.

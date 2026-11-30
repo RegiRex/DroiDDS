@@ -126,7 +126,8 @@ pub(super) fn run(
 // rows. Preserve fork/final overwrite order and each real input's lane slot;
 // callers initialize constant/unwritten fields before every batch. Full shader
 // state and divergent copies remain unchanged, and geometry uses its old path.
-#[cfg(not(feature = "jit"))]
+// FableOne: no longer left out of builds with the compiler, which use it for
+// programs that have no compiled code.
 pub(super) fn run_projected<const N: usize>(
     unit: &ShaderUnit,
     uniforms: &Uniforms,
