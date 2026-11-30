@@ -14,3 +14,5 @@ date,commit,machine,suite,passed,failed,notes
 2026-11-30,0.1.1 work,cloud x86-64 4 threads,droidds-title-runtime --features vulkan-tests + droidds-title-player,32,0,lavapipe; adds a run where the driver refuses the interpreting vertex shader and pictures must equal CPU shading
 2026-11-30,0.1.1 work,cloud x86-64 4 threads,vendored zakuro-gpu --features vulkan jit,215,0,9 ignored; lavapipe; shader compiler on
 2026-11-30,0.1.1 work,cloud x86-64 4 threads,zakuro-gpu shader benchmark (not a test),,,compiled 0.55 ns per instruction per vertex against 3.24 batched interpreter and 12.00 one by one
+2026-11-30,8f879ff,GitHub x86-64 and ARM64 runners,full CI including vulkan-tests and compiled shaders,all,0,CI run 46364998747; Android build run 46365003010
+2026-11-30,8f879ff,GitHub ARM64 runner 4 threads,zakuro-gpu shader benchmark (not a test),,,compiled 0.29 ns per instruction per vertex against 2.31 batched interpreter and 17.54 one by one; first run of compiled shaders on ARM64
