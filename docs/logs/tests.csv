@@ -16,3 +16,4 @@ date,commit,machine,suite,passed,failed,notes
 2026-11-30,0.1.1 work,cloud x86-64 4 threads,zakuro-gpu shader benchmark (not a test),,,compiled 0.55 ns per instruction per vertex against 3.24 batched interpreter and 12.00 one by one
 2026-11-30,8f879ff,GitHub x86-64 and ARM64 runners,full CI including vulkan-tests and compiled shaders,all,0,CI run 46364998747; Android build run 46365003010
 2026-11-30,8f879ff,GitHub ARM64 runner 4 threads,zakuro-gpu shader benchmark (not a test),,,compiled 0.29 ns per instruction per vertex against 2.31 batched interpreter and 17.54 one by one; first run of compiled shaders on ARM64
+2026-12-05,e6eb214,GitHub x86-64 and ARM64 runners,full CI including vulkan-tests (now with the supplied-loader test),all,0,CI run 47502636796; Android build run 47502635034 compiled the GPU driver loader and packaged libhook_impl.so and libmain_hook.so; driver loading itself not run anywhere yet
