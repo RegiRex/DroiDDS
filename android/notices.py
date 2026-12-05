@@ -66,6 +66,13 @@ def main():
         for path in files:
             out.write("\n--- " + path.name + " ---\n")
             out.write(path.read_text(errors="replace").rstrip() + "\n")
+    # FableOne: the GPU driver loader is C++ compiled by android/build.sh,
+    # so Cargo does not know it; its two licences are added here.
+    for name, licence in (("libadrenotools", "LICENSE"), ("liblinkernsbypass", "lib/linkernsbypass/LICENSE")):
+        out.write("\n\n" + "=" * 72 + "\n")
+        out.write(f"{name}\nDeclared licence: BSD-2-Clause\nSource: vendor/libadrenotools in this repository\n")
+        out.write("\n--- LICENSE ---\n")
+        out.write((ROOT / "vendor" / "libadrenotools" / licence).read_text().rstrip() + "\n")
     sys.stderr.write(f"{len(listed)} packages listed\n")
 
 

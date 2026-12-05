@@ -524,5 +524,18 @@ pub unsafe extern "C" fn droidds_title_free(report: *mut c_char) {
     }
 }
 
+/// FableOne: Chooses the GPU driver for games opened from now on: the
+/// `vkGetInstanceProcAddr` of a Vulkan library the app loaded, or null for
+/// the driver the device came with.
+///
+/// # Safety
+/// Pointer must be null or a `vkGetInstanceProcAddr` whose library is never
+/// unloaded. No game may be open during the call.
+#[no_mangle]
+pub unsafe extern "C" fn droidds_vulkan_loader(get_instance_proc_addr: *const std::ffi::c_void) {
+    // SAFETY: the caller's promise is the one the renderer asks for.
+    unsafe { droidds_title_runtime::use_vulkan_loader(get_instance_proc_addr) };
+}
+
 #[cfg(test)]
 mod tests;

@@ -133,13 +133,40 @@ final class Storage {
         } catch (IOException unavailable) { return null; }
     }
 
+    /** FableOne: The folder the owner puts GPU driver packages in, or null
+     * when the app may not read one: "gpu_drivers" in the data folder, or
+     * in the DroiDDS folder of shared storage until a data folder is chosen.
+     * It is made if missing, so the owner can see where packages go. */
+    @SuppressWarnings("deprecation")
+    static File drivers(Context context) {
+        try {
+            if (!Environment.isExternalStorageManager()) return null;
+            File chosen = chosen(context);
+            File folder = new File(chosen != null ? chosen
+                    : new File(Environment.getExternalStorageDirectory(), "DroiDDS"), "gpu_drivers");
+            return folder.isDirectory() || folder.mkdirs() ? folder : null;
+        } catch (IOException unavailable) { return null; }
+    }
+
     /** FableOne: Adds one row to a table in the log folder, writing the
-     * header first when the table is new. Logging never fails a game. */
+     * header first when the table is new. A table an earlier version began
+     * with other columns is set aside under a dated name first, so every
+     * row of a table matches its header. Logging never fails a game. */
     static void logRow(Context context, String table, String header, String row) {
         try {
             File folder = logs(context);
             if (folder == null) return;
             File file = new File(folder, table);
+            if (file.length() > 0) {
+                String first;
+                try (java.io.BufferedReader reader = Files.newBufferedReader(file.toPath(), StandardCharsets.UTF_8)) {
+                    first = reader.readLine();
+                }
+                if (!header.equals(first)) {
+                    String stamp = new java.text.SimpleDateFormat("yyyyMMdd-HHmmss", java.util.Locale.ROOT).format(new java.util.Date());
+                    Files.move(file.toPath(), new File(folder, table.replace(".csv", "") + "-until-" + stamp + ".csv").toPath());
+                }
+            }
             String text = (file.length() == 0 ? header + "\n" : "") + row + "\n";
             Files.write(file.toPath(), text.getBytes(StandardCharsets.UTF_8),
                     StandardOpenOption.CREATE, StandardOpenOption.APPEND);

@@ -53,6 +53,10 @@ char *droidds_game_recompile(const char *input, const char *output, uint32_t thr
  * open succeeded. */
 char *droidds_game_open(const char *input, const char *code, const char *data_directory,
     uint32_t hardware, uint64_t *opened_token);
+/* FableOne: The GPU driver for games opened from now on: the
+ * vkGetInstanceProcAddr of a Vulkan library that stays loaded, or NULL for
+ * the driver the device came with. Call it while no game is open. */
+void droidds_vulkan_loader(const void *get_instance_proc_addr);
 char *droidds_title_report(uint64_t token);
 void droidds_title_free(char *report);
 int32_t droidds_title_pause(uint64_t token);

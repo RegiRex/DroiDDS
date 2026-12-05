@@ -32,6 +32,9 @@ pub use device::SharedDevice;
 // reject silent fallback without exposing private guest buffers or shaders.
 #[cfg(feature = "vulkan")]
 pub use raster::hardware::HardwareDiagnostics;
+// FableOne: lets the app supply the Vulkan loader of a driver the owner chose.
+#[cfg(feature = "vulkan")]
+pub use raster::hardware::use_vulkan_loader;
 // CodexAstraUlt: Fixed CPU vertex-processing aggregates are available with
 // either raster backend and do not expose per-draw inputs or growing history.
 pub use raster::VertexProcessingDiagnostics;

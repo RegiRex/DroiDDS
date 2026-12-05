@@ -15,6 +15,8 @@ pub use zakuro_core::services::hid::{InputState, PadState};
 // CodexAstraUlt: Callers choose vertex processing per session before Vulkan
 // initializes; generated title libraries and their ABI remain unchanged.
 pub use zakuro_core::VertexShading;
+// FableOne: the app's choice of GPU driver, set before a game is opened.
+pub use zakuro_core::use_vulkan_loader;
 use zakuro_core::{services::hid, FramebufferPresentation, StepOutcome, System, CYCLES_PER_FRAME};
 
 pub const AUDIO_SAMPLE_RATE: f64 = zakuro_core::AUDIO_SAMPLE_RATE;

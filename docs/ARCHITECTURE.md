@@ -25,6 +25,7 @@ How DroiDDS is put together. Parts marked *planned* do not exist yet.
 | Game runtime | `vendor/zakuro`, `crates/droidds-title-runtime` | Works. `Session::open_game` runs a ROM from a recompiled image; there is no other way in. |
 | Boundary the app calls | `crates/droidds-title-player` | Works and tested: inspect a ROM, recompile it with progress and cancel, open a game, run frames, pause, report. |
 | Android app | `android/app`, `android/build.sh` | Built and signed in GitHub Actions. A library screen (add, recompile, play, remove), a file browser, and the game screen. First published as 0.1.0-alpha.1; 0.1.0-alpha.2 added, recompiled and ran Dark Moon on the Thor (2026-11-29). |
+| GPU driver chooser | `vendor/libadrenotools`, `GpuDrivers.java` | New in 0.1.2, **not yet run on a device**. The library screen offers the device's own driver and every driver package in the data folder's `gpu_drivers`; the chosen one is unpacked into private storage and loaded before the game makes its renderer. One package per run of the app; another choice restarts it. |
 | Authored test games | `crates/droidds-runtime-probe` | Two small original 3DS programs the tests run. |
 
 The PC pipeline (C generation, desktop compilation, per-game APK packaging
@@ -80,7 +81,8 @@ lets one app hold many games.
   (Vulkan result -13). Since 0.1.1 a refusal sends those draws to the CPU and
   only translated programs are shaded on the GPU. Whether the driver accepts
   the translated shaders is not yet known. Peanuts Native documents several
-  bugs in that exact driver version.
+  bugs in that exact driver version. Since 0.1.2 a Turnip build can be
+  chosen instead, to compare.
 - **Code size.** The recompiler currently emits roughly 135 bytes of ARM64
   per guest instruction on a deliberately heavy synthetic mix. A large game
   would be a few hundred megabytes. Reducing this is planned work.

@@ -45,6 +45,16 @@ What 0.1.1 does about it, and what it leaves (2026-11-30):
   from that table, not from guesses. Texture copies are all done on the CPU
   today.
 
+What the first 0.1.1 run on the Thor showed, and what 0.1.2 adds (2026-12-05;
+the run is in [logs/device-run-2026-12-05-0.1.1.md](logs/device-run-2026-12-05-0.1.1.md)):
+
+- Compiled vertex shaders gave no gain on the Thor. Unexplained; needs a
+  profile taken on the device.
+- 0.1.2 adds a **GPU driver chooser** (the owner's request), so the same game
+  can be run on the stock Qualcomm driver and on Turnip builds, and the
+  vertex-shader setting became a plain button. Nothing in 0.1.2 is aimed at
+  speed. Not yet run on a device.
+
 The earlier list:
 
 In order. Each is small enough to finish and check.

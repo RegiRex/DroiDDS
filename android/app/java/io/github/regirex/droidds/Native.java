@@ -18,6 +18,13 @@ final class Native {
     static native void progressFree(long progress);
     static native byte[] recompile(String input, String output, int threads, long progress);
 
+    /** FableOne: Chooses the GPU driver for games opened from now on: the
+     * file named library in folder, a path inside the app's private storage
+     * that ends with a slash, loaded with the hook libraries in hooks, the
+     * app's native library folder. All null goes back to the device's own
+     * driver. Returns null, or why the driver could not be loaded. */
+    static native String driver(String hooks, String folder, String library);
+
     /** FableOne: code is null to run everything in the interpreter. */
     static native byte[] open(String input, String code, String saves, int vertexPolicy, long[] openedToken);
     static native int slice(long token, int buttons, float circleX, float circleY,

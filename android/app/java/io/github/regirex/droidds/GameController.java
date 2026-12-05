@@ -77,6 +77,8 @@ final class GameController {
     private boolean paused = true, closing, frameInProgress;
     // CodexAstraUlt: The worker retains the exact choice captured before open.
     private TitleLaunchOptions sessionOptions = new TitleLaunchOptions(true, TitleLaunchOptions.AUTOMATIC);
+    // FableOne: the name of the GPU driver this session is drawn with.
+    private String driver = "system";
     private TitleAudio audio;
     private FramePacer pacer;
     // CodexAstraUlt: Query this installed frontend once during configuration;
@@ -143,7 +145,8 @@ final class GameController {
     /** FableOne: Starts a game from the library: its file where the owner
      * keeps it, the code recompiled for it (null runs the interpreter), and
      * its own save folder. */
-    void start(String romPath, String codePath, String gameProgramId, String gameLabel, int vertexPolicy) {
+    void start(String romPath, String codePath, String gameProgramId, String gameLabel, int vertexPolicy,
+            String driverPath) {
         if (busy || running) return;
         final TitleLaunchOptions options;
         final String savesPath;
@@ -177,6 +180,10 @@ final class GameController {
             try {
                 writeReport("starting", null, null);
                 Native.load();
+                // FableOne: the GPU driver the owner chose, in force before
+                // the game makes its renderer; its name goes in the logs.
+                driver = "not loaded";
+                driver = GpuDrivers.use(application, driverPath);
                 JSONObject opened = json(Native.open(inputPath, codePath, savesPath, options.vertexPolicy, opening));
                 token = opening[0];
                 if (!"opened".equals(opened.optString("status")) || token <= 0 || token != opened.getLong("token")) {
@@ -380,6 +387,7 @@ final class GameController {
         JSONObject report = new JSONObject().put("schema_version", 1).put("kind", "droidds_android_title_session")
                 .put("status", outcome).put("route", sessionOptions.nativeMode ? "native" : "interpreter")
                 .put("vertex_shading_policy", sessionOptions.vertexPolicyName())
+                .put("gpu_driver", driver)
                 .put("app", appIdentity == null ? JSONObject.NULL : appIdentity)
                 .put("program_id", programId).put("game", label).put("slices", slices).put("frames", frames).put("cycles", cycles)
                 .put("presentation", "android-canvas-readback").put("image_deliveries", presented)
@@ -404,29 +412,32 @@ final class GameController {
     /** FableOne: One row per session in the shared log folder, and a copy of
      * the full report beside it, so runs can be compared without a cable.
      * Each game keeps its latest full report, and the latest for each
-     * vertex shader setting. */
+     * vertex shader setting and GPU driver. */
     private void logSession(String outcome, String error, String pace) {
         try {
             double seconds = timing.snapshot(SystemClock.elapsedRealtimeNanos()).workerWall / 1e9;
             String version = appIdentity == null ? "" : appIdentity.optString("version_name", "");
             long underruns = audio == null ? 0 : audio.report().optLong("underruns", 0);
             Storage.logRow(application, "sessions.csv",
-                    "date,app_version,program_id,game,cpu_route,vertex_shading,status,frames,cycles,"
+                    "date,app_version,program_id,game,cpu_route,vertex_shading,gpu_driver,status,frames,cycles,"
                             + "worker_wall_s,emulated_speed_percent,audio_underruns,error",
                     String.join(",", new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.ROOT).format(new Date()),
                             Storage.cell(version), programId, Storage.cell(label),
                             sessionOptions.nativeMode ? "native" : "interpreter", sessionOptions.vertexPolicyName(),
-                            outcome, Long.toString(frames), Long.toString(cycles),
+                            Storage.cell(driver), outcome, Long.toString(frames), Long.toString(cycles),
                             String.format(Locale.ROOT, "%.3f", seconds), pace, Long.toString(underruns),
                             Storage.cell(error == null ? "" : error)));
             File folder = Storage.logs(application);
             if (folder != null && reportFile.isFile() && programId.matches("[0-9a-f]{16}")) {
                 Files.copy(reportFile.toPath(), new File(folder, "report-" + programId + ".json").toPath(),
                         java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-                // FableOne: also one per vertex shader setting, so a run on
-                // the CPU and a run on the GPU can be sent back together.
+                // FableOne: also one per vertex shader setting and GPU
+                // driver, so runs to be compared can be sent back together.
+                String slug = driver.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9.]+", "-").replaceAll("^-+|-+$", "");
+                if (slug.length() > 40) slug = slug.substring(0, 40);
                 Files.copy(reportFile.toPath(),
-                        new File(folder, "report-" + programId + "-" + sessionOptions.vertexPolicyName() + ".json").toPath(),
+                        new File(folder, "report-" + programId + "-" + sessionOptions.vertexPolicyName()
+                                + ("system".equals(slug) || slug.isEmpty() ? "" : "-" + slug) + ".json").toPath(),
                         java.nio.file.StandardCopyOption.REPLACE_EXISTING);
             }
         } catch (Exception ignored) { /* logging never fails a session */ }

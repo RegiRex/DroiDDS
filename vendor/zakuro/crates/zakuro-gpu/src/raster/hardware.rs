@@ -1905,6 +1905,10 @@ impl Hardware {
             std::env::var_os("ZAKURO_GPU_SHADERS").is_some(),
         );
         let name = properties.device_name_as_c_str().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        // FableOne: the driver's version beside the GPU's name, so a report
+        // says which driver a run was made on.
+        let version = properties.driver_version;
+        let name = format!("{name}, driver {}.{}.{}", version >> 22, (version >> 12) & 0x3ff, version & 0xfff);
         let push = ash::khr::push_descriptor::Device::new(&instance, &device);
 
         // SAFETY: everything below is made from the device just created,
@@ -6303,11 +6307,39 @@ fn dynamic_state(instance: &ash::Instance, physical: vk::PhysicalDevice, logic_o
     Dynamic { blend, logic_op }
 }
 
+// FableOne: The app can supply the Vulkan loader, which is how a driver the
+// owner chose (a Turnip build instead of the device's own) gets used. Zero
+// means the system's loader. Set before a renderer is made.
+static VULKAN_LOADER: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// FableOne: Makes every Vulkan device opened from now on come from this
+/// `vkGetInstanceProcAddr`, or from the system's loader again when null.
+///
+/// # Safety
+///
+/// The pointer must be null or a real `vkGetInstanceProcAddr` whose library
+/// stays loaded for the rest of the process.
+pub unsafe fn use_vulkan_loader(get_instance_proc_addr: *const std::ffi::c_void) {
+    VULKAN_LOADER.store(get_instance_proc_addr as usize, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// FableOne: The Vulkan entry points: the supplied loader's, else the system's.
+pub(crate) fn vulkan_entry() -> Result<ash::Entry, ash::LoadingError> {
+    match VULKAN_LOADER.load(std::sync::atomic::Ordering::SeqCst) {
+        // SAFETY: loads the system's Vulkan library, which has no other
+        // requirements
+        0 => unsafe { ash::Entry::load() },
+        // SAFETY: only use_vulkan_loader stores here, and its caller promised
+        // a live vkGetInstanceProcAddr
+        address => Ok(unsafe { ash::Entry::from_static_fn(ash::StaticFn::load(|_| address as *const std::ffi::c_void)) }),
+    }
+}
+
 /// a device of the renderer's own, on the GPU pick chooses.
 pub(crate) fn own_device() -> Result<SharedDevice, String> {
     // SAFETY: loads the system's Vulkan library, which has no other
     // requirements
-    let entry = unsafe { ash::Entry::load() }.map_err(|e| format!("no Vulkan loader, {e}"))?;
+    let entry = vulkan_entry().map_err(|e| format!("no Vulkan loader, {e}"))?;
     let app = vk::ApplicationInfo::default().application_name(c"zakuro").api_version(vk::API_VERSION_1_3);
     // SAFETY: a plain instance with no layers or extensions
     let instance = unsafe { entry.create_instance(&vk::InstanceCreateInfo::default().application_info(&app), None) }

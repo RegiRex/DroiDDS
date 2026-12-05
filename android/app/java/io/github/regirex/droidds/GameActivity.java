@@ -24,7 +24,8 @@ import android.widget.TextView;
  * Choosing and preparing games moved to the library. */
 public final class GameActivity extends Activity implements GameController.Observer,
         InputManager.InputDeviceListener {
-    static final String ROM = "rom", CODE = "code", PROGRAM = "program", LABEL = "label", VERTEX = "vertex";
+    static final String ROM = "rom", CODE = "code", PROGRAM = "program", LABEL = "label", VERTEX = "vertex",
+            DRIVER = "driver";
     private static final int SAVE_REPORT = 102;
     private GameController controller;
     private InputManager inputManager;
@@ -86,7 +87,7 @@ public final class GameActivity extends Activity implements GameController.Obser
         if (state == null && launch.getStringExtra(ROM) != null && !controller.running()) {
             controller.start(launch.getStringExtra(ROM), launch.getStringExtra(CODE),
                     launch.getStringExtra(PROGRAM), launch.getStringExtra(LABEL),
-                    launch.getIntExtra(VERTEX, TitleLaunchOptions.AUTOMATIC));
+                    launch.getIntExtra(VERTEX, TitleLaunchOptions.AUTOMATIC), launch.getStringExtra(DRIVER));
         }
     }
 

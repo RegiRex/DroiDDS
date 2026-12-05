@@ -1,11 +1,14 @@
 /* CodexAstraUlt: The title JNI bridge only transports bounded input, output and
  * ownership. Guest loading, execution and diagnostics belong to the runtime. */
 #include <jni.h>
+#include <dlfcn.h>
 #include <math.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 #include "droidds_api.h"
+/* FableOne: vendor/libadrenotools, which loads a GPU driver the owner picked. */
+#include <adrenotools/driver.h>
 
 /* CodexAstraUlt: Per-worker fixed buffers avoid per-slice native allocations and
  * shared mutable pixels. The Rust session itself remains owned by this thread. */
@@ -182,6 +185,51 @@ Java_io_github_regirex_droidds_Native_open(JNIEnv *env, jclass owner,
         return NULL;
     }
     return result;
+}
+
+/* FableOne: Chooses the GPU driver games are drawn with. With a folder, it
+ * loads the driver file named library from there (the folder is inside the
+ * app's private storage and its path ends with a slash) through a copy of the
+ * system's Vulkan loader, using the hook libraries in the app's native
+ * library folder. With no folder it goes back to the device's own driver.
+ * Returns NULL when the choice is in force, else why it is not; nothing is
+ * changed then. A driver stays loaded for the life of the process, so the
+ * Java side asks for at most one. */
+JNIEXPORT jstring JNICALL
+Java_io_github_regirex_droidds_Native_driver(JNIEnv *env, jclass owner,
+    jstring hooks, jstring folder, jstring library) {
+    (void)owner;
+    if (folder == NULL) {
+        droidds_vulkan_loader(NULL);
+        return NULL;
+    }
+    const char *problem = NULL;
+    const char *hooks_path = path_chars(env, hooks, "The native library folder is required");
+    if (hooks_path == NULL) return NULL;
+    const char *folder_path = path_chars(env, folder, "A driver folder is required");
+    if (folder_path == NULL) {
+        (*env)->ReleaseStringUTFChars(env, hooks, hooks_path);
+        return NULL;
+    }
+    const char *library_name = path_chars(env, library, "A driver file name is required");
+    if (library_name == NULL) {
+        (*env)->ReleaseStringUTFChars(env, folder, folder_path);
+        (*env)->ReleaseStringUTFChars(env, hooks, hooks_path);
+        return NULL;
+    }
+    void *vulkan = adrenotools_open_libvulkan(RTLD_NOW, ADRENOTOOLS_DRIVER_CUSTOM, NULL,
+        hooks_path, folder_path, library_name, NULL, NULL);
+    if (vulkan == NULL) {
+        problem = "the driver loader could not be set up on this device";
+    } else {
+        void *entry = dlsym(vulkan, "vkGetInstanceProcAddr");
+        if (entry == NULL) problem = "the Vulkan loader has no entry point";
+        else droidds_vulkan_loader(entry);
+    }
+    (*env)->ReleaseStringUTFChars(env, library, library_name);
+    (*env)->ReleaseStringUTFChars(env, folder, folder_path);
+    (*env)->ReleaseStringUTFChars(env, hooks, hooks_path);
+    return problem == NULL ? NULL : (*env)->NewStringUTF(env, problem);
 }
 
 /* CodexAstraUlt: Byte-order-independent RGBA to Android ARGB conversion does

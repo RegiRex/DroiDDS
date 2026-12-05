@@ -10,6 +10,9 @@ terms, and what has to travel with the app when it is distributed.
   changes are marked with `CodexAstraUlt` or `FableOne` comments.
 - **Cranelift** (the recompiler's code generator) is Apache-2.0 with the LLVM
   exception.
+- **libadrenotools** and **liblinkernsbypass** (loading a GPU driver the
+  owner supplies, `vendor/libadrenotools`) are BSD-2-Clause, pinned to exact
+  commits and compiled by `android/build.sh`. Only the app contains them.
 - Everything else comes from crates.io through `Cargo.lock`.
 
 No GPL code is included. Azahar, Citra, Peanuts Native and similar projects
@@ -98,6 +101,24 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## libadrenotools and liblinkernsbypass
+
+<!-- FableOne: added with the GPU driver chooser, 2026-12-05. -->
+
+Sources: <https://github.com/bylaws/libadrenotools>, commit
+`8fae8ce254dfc1344527e05301e43f37dea2df80`, and
+<https://github.com/bylaws/liblinkernsbypass>, commit
+`aa3975893d83ef1bc84c321ec60c65fbf1287887`. Both are BSD-2-Clause, copyright
+Billy Laws; their licence files are `vendor/libadrenotools/LICENSE` and
+`vendor/libadrenotools/lib/linkernsbypass/LICENSE`, and the app's notice file
+carries both. `vendor/libadrenotools/UPSTREAM.md` lists what was taken and
+what was left out. One upstream file, the kernel header `src/hook/kgsl.h`, is
+GPL-2.0 with the Linux syscall note; it and the code that needs it are not
+in this repository or the app.
+
+The GPU driver packages themselves (Turnip builds and the like) are supplied
+by the owner on the device. DroiDDS neither contains nor distributes one.
 
 ## On-device recompiler dependencies
 

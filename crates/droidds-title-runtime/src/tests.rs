@@ -926,6 +926,42 @@ fn gpu_shading_survives_a_driver_that_refuses_the_interpreting_shader() {
     fixture.preserved();
 }
 
+// FableOne: The app can hand the renderer a Vulkan loader of its own, which
+// is how a GPU driver the owner chose gets used. Here the loader is the
+// system's, found by hand the way the app finds its own: the game must draw
+// the same picture through it, and the report must name the driver version.
+#[cfg(feature = "vulkan-tests")]
+#[test]
+fn a_supplied_vulkan_loader_draws_the_same_picture() {
+    use std::ffi::{c_char, c_int, c_void};
+    extern "C" {
+        fn dlopen(name: *const c_char, flags: c_int) -> *mut c_void;
+        fn dlsym(library: *mut c_void, name: *const c_char) -> *mut c_void;
+    }
+    let _serial = SERIAL.lock().unwrap();
+    let fixture = Fixture::new(homebrew::fixture::image(), true);
+    // SAFETY: plain C library calls with NUL-terminated names; the library is
+    // never closed, as the loader contract asks.
+    let entry = unsafe {
+        let library = dlopen(c"libvulkan.so.1".as_ptr(), 2);
+        assert!(!library.is_null(), "no Vulkan library to load by hand");
+        dlsym(library, c"vkGetInstanceProcAddr".as_ptr())
+    };
+    assert!(!entry.is_null());
+    // SAFETY: entry is the live vkGetInstanceProcAddr of a library kept open.
+    unsafe { crate::use_vulkan_loader(entry) };
+    native_vulkan_oracle(&fixture, VertexShading::Automatic);
+    let session = fixture
+        .open_with(&fixture.data, true, true, VertexShading::Automatic)
+        .unwrap();
+    let device = session.report()["device"].as_str().unwrap().to_owned();
+    drop(session);
+    // SAFETY: null goes back to the system's loader for the other tests.
+    unsafe { crate::use_vulkan_loader(std::ptr::null()) };
+    assert!(device.contains(", driver "), "{device}");
+    fixture.preserved();
+}
+
 #[cfg(feature = "vulkan-tests")]
 fn native_vulkan_oracle(fixture: &Fixture, vertex_shading: VertexShading) {
     let mut session = fixture

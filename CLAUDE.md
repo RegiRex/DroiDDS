@@ -109,6 +109,7 @@ cost before starting it. The owner pays for the credits.
 | `crates/droidds-title-player` | The C boundary the app calls: inspect, recompile, open, run |
 | `crates/droidds-runtime-probe` | The authored test games. Not shipped |
 | `vendor/3dsrecomp`, `vendor/zakuro` | Upstream ROM reading/function discovery and the 3DS runtime |
+| `vendor/libadrenotools` | Loads a GPU driver package the owner chose (BSD-2-Clause, C++, built by `android/build.sh`) |
 | `android/app` | The Android app: Java, JNI layer, manifest, icon |
 | `android/build.sh`, `android/notices.py` | Builds the APK without Gradle; writes the licence notices |
 | `docs/releases` | Notes for each published build |

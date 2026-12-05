@@ -34,6 +34,8 @@ use zakuro_gpu::{Gpu, GpuMemory, Renderer, SoftwareRenderer};
 // CodexAstraUlt: Re-export immutable vertex/output choices through the existing
 // runtime dependency without changing retained title dependency provenance.
 pub use zakuro_gpu::{FramebufferPresentation, VertexShading};
+// FableOne: the app's choice of GPU driver passes through here too.
+pub use zakuro_gpu::use_vulkan_loader;
 
 use kernel::thread::{ThreadId, WaitResult, WaitSyscall, THREAD_EXIT_MAGIC};
 use kernel::Kernel;

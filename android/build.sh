@@ -28,10 +28,11 @@ mkdir -p "$OUT/stage/lib/arm64-v8a" "$OUT/stage/assets" "$OUT/classes" "$OUT/dex
 NDK="$ANDROID_HOME/ndk/$NDK_VERSION"
 LLVM="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
 CC="$LLVM/${TARGET}${MIN_API}-clang"
+CXX="$LLVM/${TARGET}${MIN_API}-clang++"
 TOOLS="$ANDROID_HOME/build-tools/$BUILD_TOOLS"
 JAR="$ANDROID_HOME/platforms/$PLATFORM/android.jar"
 LIBS="$OUT/stage/lib/arm64-v8a"
-for needed in "$CC" "$TOOLS/aapt2" "$TOOLS/d8" "$TOOLS/zipalign" "$TOOLS/apksigner" "$JAR" "$JAVA_HOME/bin/javac"; do
+for needed in "$CC" "$CXX" "$TOOLS/aapt2" "$TOOLS/d8" "$TOOLS/zipalign" "$TOOLS/apksigner" "$JAR" "$JAVA_HOME/bin/javac"; do
     test -e "$needed" || { echo "missing: $needed" >&2; exit 1; }
 done
 
@@ -44,12 +45,51 @@ CC_aarch64_linux_android="$CC" AR_aarch64_linux_android="$LLVM/llvm-ar" \
 cp "target/$TARGET/release/libdroidds_title_player.so" "$LIBS/"
 "$LLVM/llvm-strip" --strip-debug "$LIBS/libdroidds_title_player.so"
 
+echo "== GPU driver loader"
+# FableOne: vendor/libadrenotools lets the owner run games on a Vulkan driver
+# they supply instead of the device's own. Its loader is linked into the JNI
+# layer; its two hook libraries must sit in the app's native library folder,
+# which is why the manifest has the system unpack the libraries on install.
+ADRENO=vendor/libadrenotools
+PAGES="-Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384"
+mkdir -p "$OUT/obj/hook"
+compile() { # output folder, extra flags, sources
+    local to=$1 flags=$2; shift 2
+    for source in "$@"; do
+        # shellcheck disable=SC2086
+        "$CXX" -O2 -fPIC -std=c++20 -Wall -Wextra $flags -c "$source" \
+            -I "$ADRENO/include" -I "$ADRENO/lib/linkernsbypass" -I "$ADRENO/src/hook" \
+            -o "$to/$(basename "$source" .cpp).o"
+    done
+}
+BYPASS="$ADRENO/lib/linkernsbypass/android_linker_ns.cpp $ADRENO/lib/linkernsbypass/elf_soname_patcher.cpp"
+# Symbol visibility follows the upstream build: the hook library shows the
+# linker-namespace functions, the app's own library keeps them to itself.
+# shellcheck disable=SC2086
+compile "$OUT/obj/hook" "" $BYPASS
+compile "$OUT/obj/hook" "-fvisibility=hidden" "$ADRENO/src/hook/hook_impl.cpp"
+# shellcheck disable=SC2086
+compile "$OUT/obj" "-fvisibility=hidden" "$ADRENO/src/driver.cpp" $BYPASS
+# shellcheck disable=SC2086
+"$CXX" -shared -static-libstdc++ $PAGES -Wl,-z,relro -Wl,-z,now -Wl,--no-undefined -Wl,-soname,libhook_impl.so \
+    "$OUT/obj/hook/hook_impl.o" "$OUT/obj/hook/android_linker_ns.o" "$OUT/obj/hook/elf_soname_patcher.o" \
+    -llog -landroid -ldl -o "$LIBS/libhook_impl.so"
+# "-z global" puts the hook in front of the system's Vulkan loader.
+# shellcheck disable=SC2086
+"$CC" -O2 -fPIC -shared -Wall -Wextra $PAGES -Wl,-z,global -Wl,-z,relro -Wl,-z,now -Wl,--no-undefined \
+    -Wl,-soname,libmain_hook.so "$ADRENO/src/hook/main_hook.c" -I "$ADRENO/src/hook" \
+    -L "$LIBS" -lhook_impl -o "$LIBS/libmain_hook.so"
+"$LLVM/llvm-strip" --strip-unneeded "$LIBS/libhook_impl.so" "$LIBS/libmain_hook.so"
+
 echo "== JNI layer"
-"$CC" -O2 -fPIC -fvisibility=hidden -shared -std=c11 -Wall -Wextra -Werror \
-    -Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384 -Wl,-z,relro -Wl,-z,now \
+"$CC" -O2 -fPIC -fvisibility=hidden -std=c11 -Wall -Wextra -Werror -c android/app/jni/droidds_jni.c \
+    -I android/app/jni -I "$ADRENO/include" -o "$OUT/obj/droidds_jni.o"
+# shellcheck disable=SC2086
+"$CXX" -shared -static-libstdc++ $PAGES -Wl,-z,relro -Wl,-z,now \
     -Wl,--no-undefined -Wl,-soname,libdroidds_jni.so \
-    android/app/jni/droidds_jni.c -I android/app/jni \
-    -L "$LIBS" -ldroidds_title_player -o "$LIBS/libdroidds_jni.so"
+    "$OUT/obj/droidds_jni.o" "$OUT/obj/driver.o" "$OUT/obj/android_linker_ns.o" "$OUT/obj/elf_soname_patcher.o" \
+    -L "$LIBS" -ldroidds_title_player -llog -landroid -ldl -o "$LIBS/libdroidds_jni.so"
+rm -rf "$OUT/obj"
 
 echo "== Java"
 "$JAVA_HOME/bin/javac" --release 8 -Xlint:all -Werror -encoding UTF-8 -classpath "$JAR" \
@@ -67,7 +107,8 @@ echo "== package"
     --min-sdk-version "$MIN_API" --target-sdk-version "$TARGET_API" \
     --version-code "$VERSION_CODE" --version-name "$VERSION_NAME" --replace-version \
     -0 arsc -o "$OUT/raw.apk" "$OUT/res.zip"
-# Libraries go in unpacked, so the system can use them straight from the APK.
+# Libraries are stored without compression; the system copies them into the
+# app's native library folder on install, where the driver hooks must be.
 (cd "$OUT/stage" && zip -q -0 -r "$OUT/raw.apk" lib && zip -q -9 -r "$OUT/raw.apk" classes.dex assets)
 "$TOOLS/zipalign" -P 16 -f 4 "$OUT/raw.apk" "$OUT/aligned.apk"
 
