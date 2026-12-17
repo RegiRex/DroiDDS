@@ -25,6 +25,11 @@ final class Native {
      * driver. Returns null, or why the driver could not be loaded. */
     static native String driver(String hooks, String folder, String library);
 
+    /** FableOne: After a game opened with a driver package chosen: null when
+     * that package is the driver it is drawn with, else why it is not. Only
+     * meaningful once driver() loaded a package. */
+    static native String driverCheck();
+
     /** FableOne: code is null to run everything in the interpreter. */
     static native byte[] open(String input, String code, String saves, int vertexPolicy, long[] openedToken);
     static native int slice(long token, int buttons, float circleX, float circleY,

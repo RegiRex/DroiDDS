@@ -186,6 +186,10 @@ final class GameController {
                 driver = GpuDrivers.use(application, driverPath);
                 JSONObject opened = json(Native.open(inputPath, codePath, savesPath, options.vertexPolicy, opening));
                 token = opening[0];
+                // FableOne: the chosen package must be the driver that drew
+                // the game; when it was refused, its reason is the one to show.
+                String unused = GpuDrivers.check();
+                if (unused != null) throw new IOException(driver + " was not used: " + unused);
                 if (!"opened".equals(opened.optString("status")) || token <= 0 || token != opened.getLong("token")) {
                     throw new IOException(opened.optString("error", "Game did not open"));
                 }

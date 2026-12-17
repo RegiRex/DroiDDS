@@ -15,5 +15,11 @@ Taken: `include/adrenotools/{driver.h,priv.h}`, `src/driver.cpp`,
 
 Left out: the BCn texture patcher, the file-redirect and GSL-allocation hooks,
 the GPU memory import and turbo calls, the CMake files, and `src/hook/kgsl.h`,
-a kernel header under GPL-2.0 with the syscall note. The three places this
+a kernel header under GPL-2.0 with the syscall note. The places this
 changed a file are marked `FableOne:`. `android/build.sh` compiles the rest.
+
+Changed (FableOne, 2026-12-17): when a custom driver was asked for and the
+hook cannot load it, upstream quietly loads the device's own driver instead.
+DroiDDS refuses then, keeps the reason, and adds
+`adrenotools_custom_driver_status` so the app can tell whether the chosen
+driver was really the one loaded.

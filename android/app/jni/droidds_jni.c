@@ -232,6 +232,23 @@ Java_io_github_regirex_droidds_Native_driver(JNIEnv *env, jclass owner,
     return problem == NULL ? NULL : (*env)->NewStringUTF(env, problem);
 }
 
+/* FableOne: Whether the driver package chosen with Native.driver is the one
+ * games are drawn with. The loader only asks for its driver when the first
+ * renderer is made, so this is asked after a game has opened (or failed to).
+ * Returns NULL when the package was loaded, else why it was not: refused
+ * with a reason, or never asked for, which means the device's own driver
+ * answered. With no package chosen there is nothing to check and it returns
+ * NULL. */
+JNIEXPORT jstring JNICALL
+Java_io_github_regirex_droidds_Native_driverCheck(JNIEnv *env, jclass owner) {
+    (void)owner;
+    int state = 0;
+    const char *problem = adrenotools_custom_driver_status(&state);
+    if (state == 1) return NULL;
+    if (state == 2) return (*env)->NewStringUTF(env, problem != NULL ? problem : "the driver was refused");
+    return (*env)->NewStringUTF(env, "the Vulkan loader never asked for the chosen driver");
+}
+
 /* CodexAstraUlt: Byte-order-independent RGBA to Android ARGB conversion does
  * not render guest pixels or alter buffers without a ready flag. */
 static void pack_argb(jint *pixels, size_t count) {
