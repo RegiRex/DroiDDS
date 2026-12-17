@@ -37,6 +37,16 @@ void *adrenotools_open_libvulkan(int dlopenMode, int featureFlags, const char *t
  * @param size The size of the region to import
  * @return True on success
  */
+/**
+ * @brief FableOne: What became of the custom driver given to the last
+ *        adrenotools_open_libvulkan call. The hook only loads it when the
+ *        Vulkan loader first asks for its driver, in vkCreateInstance.
+ * @param state Set to 0 when it has not been asked for (or no custom driver
+ *        was given), 1 when it was loaded, 2 when it was refused
+ * @return Why it was refused when the state is 2, else NULL
+ */
+const char *adrenotools_custom_driver_status(int *state);
+
 bool adrenotools_import_user_mem(void *handle, void *hostPtr, uint64_t size);
 
 /**

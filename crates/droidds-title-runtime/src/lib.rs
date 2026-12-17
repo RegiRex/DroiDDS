@@ -119,7 +119,10 @@ impl Session {
                         options.vertex_shading,
                         FramebufferPresentation::NativeReadback,
                     )
-                    .map_err(|_| "title_vulkan_initialization_failed")?,
+                    // FableOne: keep the renderer's reason (which Vulkan
+                    // call failed and its result), so a driver that cannot
+                    // draw says why instead of only that it failed.
+                    .map_err(|reason| format!("title_vulkan_initialization_failed: {reason}"))?,
             )
         } else {
             None

@@ -131,6 +131,13 @@ final class GpuDrivers {
         return pack.name;
     }
 
+    /** FableOne: After a game has opened, or failed to: null when this run
+     * of the app uses the device's own driver or the package really is the
+     * driver in use, else why the package is not in use. */
+    static synchronized String check() {
+        return loadedKey == null ? null : Native.driverCheck();
+    }
+
     private static long copy(InputStream in, java.io.OutputStream out, long limit) throws IOException {
         byte[] buffer = new byte[65536];
         long done = 0;

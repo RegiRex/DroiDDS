@@ -35,7 +35,17 @@ __attribute__((visibility("default"))) void init_gsl(void *alloc, void *alloc64,
 }
 
 __attribute__((visibility("default"))) void *hook_android_dlopen_ext(const char *filename, int flags, const android_dlextinfo *extinfo) {
-    auto fallback{[&]() {
+    // FableOne: with a custom driver asked for, a failure is refused instead
+    // of quietly loading the device's own driver, which would make a run
+    // look like it was made on the chosen driver when it was not. The reason
+    // is kept for adrenotools_custom_driver_status.
+    auto fallback{[&](const char *why = "the driver hook failed") -> void * {
+        if (hook_params->featureFlags & ADRENOTOOLS_DRIVER_CUSTOM) {
+            LOGI("hook_android_dlopen_ext: refusing to fall back: %s", why);
+            hook_params->customDriverState = 2;
+            hook_params->customDriverProblem = why;
+            return nullptr;
+        }
         LOGI("hook_android_dlopen_ext: falling back!");
         return android_dlopen_ext(filename, flags, extinfo);
     }};
@@ -48,7 +58,7 @@ __attribute__((visibility("default"))) void *hook_android_dlopen_ext(const char 
 
     if (extinfo->library_namespace == nullptr || !(extinfo->flags & ANDROID_DLEXT_USE_NAMESPACE)) {
         LOGI("hook_android_dlopen_ext: hook failed: namespace not supplied!");
-        return fallback();
+        return fallback("the Vulkan loader gave the hook no namespace");
     }
 
     // customDriverDir will be empty if ADRENOTOOLS_DRIVER_CUSTOM isn't set therefore it's fine to have either way
@@ -57,7 +67,7 @@ __attribute__((visibility("default"))) void *hook_android_dlopen_ext(const char 
                                            nullptr, extinfo->library_namespace)};
     if (!driverNs) {
         LOGI("hook_android_dlopen_ext: hook failed: namespace not supplied!");
-        return fallback();
+        return fallback("no linker namespace could be made for the driver");
     }
 
     // We depend on libandroid which is unlikely to be in the supplied driver namespace so we have to link it over
@@ -65,14 +75,15 @@ __attribute__((visibility("default"))) void *hook_android_dlopen_ext(const char 
 
     // Preload ourself, a new instance will be created since we have different linker ancestory
     // If we don't preload we get a weird issue where despite being in NEEDED of the hook lib the hook's symbols will overwrite ours and cause an infinite loop
+    // FableOne: these two failures are recorded too, through fallback.
     auto hookImpl{linkernsbypass_namespace_dlopen("libhook_impl.so", RTLD_NOW, driverNs)};
     if (!hookImpl)
-        return nullptr;
+        return fallback("the hook library could not be loaded beside the driver");
 
     // Pass parameters to ourself
     auto initHookParam{reinterpret_cast<void (*)(const void *)>(dlsym(hookImpl, "init_hook_param"))};
     if (!initHookParam)
-        return nullptr;
+        return fallback("the hook library has no init_hook_param");
 
     initHookParam(hook_params);
 
@@ -127,10 +138,15 @@ __attribute__((visibility("default"))) void *hook_android_dlopen_ext(const char 
         LOGI("hook_android_dlopen_ext: loading custom driver: %s%s", hook_params->customDriverDir.c_str(), hook_params->customDriverName.c_str());
         void *handle{android_dlopen_ext(hook_params->customDriverName.c_str(), flags, &newExtinfo)};
         if (!handle) {
-            LOGI("hook_android_dlopen_ext: hook failed: failed to load custom driver: %s!", dlerror());
-            return fallback();
+            // FableOne: dlerror says why (a missing library, say); it is kept.
+            const char *error{dlerror()};
+            std::string why{std::string("the driver file could not be loaded: ") + (error ? error : "no reason given")};
+            LOGI("hook_android_dlopen_ext: hook failed: failed to load custom driver: %s!", why.c_str());
+            return fallback(why.c_str());
         }
 
+        hook_params->customDriverState = 1;
+        hook_params->customDriverProblem.clear();
         return handle;
     } else {
         LOGI("hook_android_dlopen_ext: loading default driver: %s", filename);

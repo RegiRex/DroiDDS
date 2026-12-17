@@ -1905,10 +1905,11 @@ impl Hardware {
             std::env::var_os("ZAKURO_GPU_SHADERS").is_some(),
         );
         let name = properties.device_name_as_c_str().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        // FableOne: the driver's version beside the GPU's name, so a report
-        // says which driver a run was made on.
-        let version = properties.driver_version;
-        let name = format!("{name}, driver {}.{}.{}", version >> 22, (version >> 12) & 0x3ff, version & 0xfff);
+        // FableOne: the driver beside the GPU's name, so a report says which
+        // driver a run was made on. Vulkan 1.2's driver properties name it
+        // ("turnip Mesa driver", "Qualcomm Technologies Inc. Adreno Vulkan
+        // Driver") with its build; the encoded version is the fallback.
+        let name = format!("{name}, driver {}", driver_label(&instance, physical, properties.driver_version));
         let push = ash::khr::push_descriptor::Device::new(&instance, &device);
 
         // SAFETY: everything below is made from the device just created,
@@ -6332,6 +6333,23 @@ pub(crate) fn vulkan_entry() -> Result<ash::Entry, ash::LoadingError> {
         // SAFETY: only use_vulkan_loader stores here, and its caller promised
         // a live vkGetInstanceProcAddr
         address => Ok(unsafe { ash::Entry::from_static_fn(ash::StaticFn::load(|_| address as *const std::ffi::c_void)) }),
+    }
+}
+
+/// FableOne: The driver of a GPU as a report shows it: its name and build
+/// from the driver properties, or the encoded version when it gives none.
+fn driver_label(instance: &ash::Instance, physical: vk::PhysicalDevice, version: u32) -> String {
+    let mut driver = vk::PhysicalDeviceDriverProperties::default();
+    let mut properties = vk::PhysicalDeviceProperties2::default().push_next(&mut driver);
+    // SAFETY: a query on a GPU of the instance, which is Vulkan 1.3
+    unsafe { instance.get_physical_device_properties2(physical, &mut properties) };
+    let text = |c: Result<&std::ffi::CStr, _>| c.map(|c| c.to_string_lossy().trim().to_owned()).unwrap_or_default();
+    let (named, info) = (text(driver.driver_name_as_c_str()), text(driver.driver_info_as_c_str()));
+    let encoded = format!("{}.{}.{}", version >> 22, (version >> 12) & 0x3ff, version & 0xfff);
+    match (named.is_empty(), info.is_empty()) {
+        (true, _) => encoded,
+        (false, true) => format!("{named} {encoded}"),
+        (false, false) => format!("{named} ({info})"),
     }
 }
 
