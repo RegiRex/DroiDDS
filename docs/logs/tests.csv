@@ -17,3 +17,5 @@ date,commit,machine,suite,passed,failed,notes
 2026-11-30,8f879ff,GitHub x86-64 and ARM64 runners,full CI including vulkan-tests and compiled shaders,all,0,CI run 46364998747; Android build run 46365003010
 2026-11-30,8f879ff,GitHub ARM64 runner 4 threads,zakuro-gpu shader benchmark (not a test),,,compiled 0.29 ns per instruction per vertex against 2.31 batched interpreter and 17.54 one by one; first run of compiled shaders on ARM64
 2026-12-05,e6eb214,GitHub x86-64 and ARM64 runners,full CI including vulkan-tests (now with the supplied-loader test),all,0,CI run 47502636796; Android build run 47502635034 compiled the GPU driver loader and packaged libhook_impl.so and libmain_hook.so; driver loading itself not run anywhere yet
+2026-12-17,baa3b97,cloud x86-64 4 threads,droidds-recompiler,14,0,1 ignored (throughput); rerun for the roadmap audit
+2026-12-17,baa3b97,cloud x86-64 4 threads,droidds-title-runtime + droidds-title-player,30,0,without vulkan-tests; clippy on the four crates clean; rerun for the roadmap audit
