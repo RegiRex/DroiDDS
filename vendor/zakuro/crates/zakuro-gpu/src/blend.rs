@@ -197,7 +197,8 @@ pub enum LogicOp {
 }
 
 impl LogicOp {
-    const ALL: [LogicOp; 16] = [
+    // FableOne: the crate's, so kept pipeline keys can name a logic op by its place here
+    pub(crate) const ALL: [LogicOp; 16] = [
         LogicOp::Clear,
         LogicOp::And,
         LogicOp::AndReverse,

@@ -36,6 +36,8 @@ use crate::{FramebufferPresentation, GpuMemory, VertexShading};
 use hasher::{QuickMap, QuickSet};
 
 mod hasher;
+// FableOne: the pipeline keys a game used, kept for its next session
+mod kept;
 
 const SHADE_SPIRV: &[u8] = include_bytes!("../../shaders/shade.vert.spv");
 
@@ -730,6 +732,10 @@ fn save_pipeline_cache(device: &ash::Device, cache: vk::PipelineCache, path: &st
 /// how long the compiler thread waits between keeping what it compiled, a run that ends badly loses no more than that
 const SAVE_EVERY: std::time::Duration = std::time::Duration::from_secs(60);
 
+/// FableOne: how often new pipeline keys are written to the game's file of
+/// keys at most; Android may end a game without the renderer being dropped
+const KEPT_KEYS_EVERY: std::time::Duration = std::time::Duration::from_secs(10);
+
 /// how much a surface holds the latest of some of its rows of memory, among those over the same rows,
 /// what the GPU drew there and guest memory lacks first,
 /// then the taller one (titles draw a shorter buffer into its start)
@@ -1387,6 +1393,13 @@ pub struct HardwareDiagnostics {
     pub max_pipelines: usize,
     pub specialization_requests: usize,
     pub resource_limit_events: u64,
+    // FableOne: the pipeline keys read from the game's file of keys at the
+    // start, how many of their pipelines were handed to the compiler threads
+    // ahead of any draw, and how many keys the game uses that the file had
+    // not (see kept.rs)
+    pub kept_keys_loaded: usize,
+    pub kept_keys_prebuilt: usize,
+    pub kept_keys_new: usize,
     pub dynamic_blend: bool,
     pub dynamic_logic_op: bool,
     // CodexAstraUlt: GPU rasterization can legitimately use the CPU PICA vertex
@@ -1959,6 +1972,20 @@ pub struct Hardware {
     pipeline_cache: vk::PipelineCache,
     /// the file they are kept in, none for nowhere
     kept_pipelines: Option<Arc<std::path::Path>>,
+    /// FableOne: the keys of the pipelines this game uses, in the order they
+    /// were first asked for, those read from its file of keys first (kept.rs)
+    kept_keys: Vec<kept::KeptKey>,
+    kept_known: QuickSet<kept::KeptKey>,
+    /// FableOne: the stamp of the shaders the keys are for, how many keys were
+    /// read at the start, and when the file was last written and with how many
+    kept_stamp: u64,
+    kept_loaded: usize,
+    kept_written: usize,
+    kept_written_at: std::time::Instant,
+    /// FableOne: pipelines to build ahead of any draw, the generic ones first,
+    /// handed to the compiler threads as their queue has room (prebuild)
+    prebuild: VecDeque<PipelineKey>,
+    prebuilt: usize,
 }
 
 impl Hardware {
@@ -1989,6 +2016,9 @@ impl Hardware {
             max_specialization_requests: self.limits.requests,
             max_pipelines: self.limits.pipelines,
             specialization_requests: self.compiler.asked.len(),
+            kept_keys_loaded: self.kept_loaded,
+            kept_keys_prebuilt: self.prebuilt,
+            kept_keys_new: self.kept_keys.len() - self.kept_loaded,
             dynamic_blend: self.dynamic.blend,
             dynamic_logic_op: self.dynamic.logic_op,
             vertex_shading_on_gpu: self.shades,
@@ -2295,6 +2325,14 @@ impl Hardware {
                 draws: 0,
                 pipeline_cache,
                 kept_pipelines,
+                kept_keys: Vec::new(),
+                kept_known: QuickSet::default(),
+                kept_stamp: kept::stamp(&[VERTEX_SPIRV, SHADE_SPIRV, FRAGMENT_SPIRV, FRAGMENT_DEPTH_SPIRV]),
+                kept_loaded: 0,
+                kept_written: 0,
+                kept_written_at: std::time::Instant::now(),
+                prebuild: VecDeque::new(),
+                prebuilt: 0,
             };
             let ring_usage = vk::BufferUsageFlags::VERTEX_BUFFER
                 | vk::BufferUsageFlags::INDEX_BUFFER
@@ -2321,6 +2359,7 @@ impl Hardware {
                     hardware.compiler.send_generic(Job::Compile(key, module), hardware.limits.jobs);
                 }
             }
+            hardware.load_kept_keys();
             Ok(hardware)
         }
     }
@@ -3607,6 +3646,7 @@ impl Hardware {
                 return Ok(pipeline);
             }
             if !self.compiler.asked.contains(&key) && self.compiler.asked.len() < self.limits.requests && self.pipeline_room() {
+                self.keep(&key);
                 if let Some(pipeline) = self.cached(key) {
                     return Ok(pipeline);
                 }
@@ -3653,6 +3693,7 @@ impl Hardware {
         if !translating && !self.compiler.asked.contains(&key)
             && self.compiler.asked.len() < self.limits.requests && self.pipeline_room()
         {
+            self.keep(&key);
             if let Some(pipeline) = self.cached(key) {
                 return Ok(pipeline);
             }
@@ -4015,6 +4056,113 @@ impl Hardware {
             };
             self.compiler.admission.complete();
             self.take(made);
+        }
+        // FableOne: kept keys still to build, as the queue has room, and new
+        // keys kept now and then; two checks a draw when there is neither
+        if !self.prebuild.is_empty() {
+            self.prebuild_more();
+        }
+        if self.kept_written != self.kept_keys.len() && self.kept_written_at.elapsed() >= KEPT_KEYS_EVERY {
+            self.write_kept_keys(false);
+        }
+    }
+
+    /// FableOne: reads the game's file of keys and queues their pipelines to
+    /// be built ahead of any draw: for each key its generic pipeline, which is
+    /// what a draw falls back on (and, without dynamic blend state, what it
+    /// would otherwise wait for), then the key's own. Called once, when the
+    /// renderer is made, on the thread that owns it.
+    fn load_kept_keys(&mut self) {
+        let Some(path) = self.kept_pipelines.as_deref().map(kept::keys_path) else {
+            return;
+        };
+        let keys = kept::read(&path, self.kept_stamp);
+        let mut queued: QuickSet<PipelineKey> = QuickSet::default();
+        let mut own = Vec::with_capacity(keys.len());
+        for kept in keys {
+            if !self.kept_known.insert(kept) {
+                continue;
+            }
+            self.kept_keys.push(kept);
+            let key = kept.key(self.shades);
+            let generic = PipelineKey { fragment: generic(&key.fragment), ..key };
+            if !self.generic_made_at_start(&generic) && queued.insert(generic) {
+                self.prebuild.push_back(generic);
+            }
+            if !self.generic && queued.insert(key) {
+                own.push(key);
+            }
+        }
+        self.prebuild.extend(own);
+        self.kept_loaded = self.kept_keys.len();
+        self.kept_written = self.kept_loaded;
+        if self.kept_loaded > 0 {
+            log::info!(
+                "{} pipeline keys kept from earlier sessions, {} pipelines to build ahead of the draws that need them",
+                self.kept_loaded,
+                self.prebuild.len()
+            );
+        }
+        self.prebuild_more();
+    }
+
+    /// FableOne: is this one of the generic pipelines queued when the renderer
+    /// was made (with dynamic blend state, generic_keys), which need no second job
+    fn generic_made_at_start(&self, key: &PipelineKey) -> bool {
+        self.dynamic.blend && !self.waits && key.blend.is_none() && key.logic_op.is_none() && key.mask == 0xF
+    }
+
+    /// FableOne: hands kept pipelines to the compiler threads while their
+    /// queue and the renderer's budgets have room; the rest wait for the next
+    /// call. Never builds one on this thread: in synchronous mode (`waits`)
+    /// nothing is prebuilt, as there every pipeline is made where it's needed.
+    fn prebuild_more(&mut self) {
+        if self.waits {
+            return;
+        }
+        while let Some(&key) = self.prebuild.front() {
+            if self.pipelines.contains_key(&key) || self.compiler.asked.contains(&key) {
+                self.prebuild.pop_front();
+                continue;
+            }
+            if self.compiler.asked.len() >= self.limits.requests || !self.pipeline_room() {
+                self.resource_limit("kept pipelines past the pipeline budget");
+                self.prebuild.clear();
+                return;
+            }
+            let module = self.vertex_module(key.vertex);
+            if !self.compiler.send(Job::Compile(key, module), self.limits.jobs) {
+                return;
+            }
+            self.compiler.asked.insert(key);
+            self.prebuild.pop_front();
+            self.prebuilt += 1;
+        }
+    }
+
+    /// FableOne: notes a key a draw asked for, for the game's file of keys
+    fn keep(&mut self, key: &PipelineKey) {
+        if self.kept_pipelines.is_none() || self.kept_keys.len() >= kept::MOST_KEYS {
+            return;
+        }
+        let kept = kept::KeptKey::of(key);
+        if self.kept_known.insert(kept) {
+            self.kept_keys.push(kept);
+        }
+    }
+
+    /// FableOne: writes the game's file of keys, on a thread of its own while
+    /// the game draws, or here when the renderer goes (`now`)
+    fn write_kept_keys(&mut self, now: bool) {
+        self.kept_written = self.kept_keys.len();
+        self.kept_written_at = std::time::Instant::now();
+        if let Some(path) = self.kept_pipelines.as_deref().map(kept::keys_path) {
+            let bytes = kept::encode(self.kept_stamp, &self.kept_keys);
+            if now {
+                kept::write(&path, &bytes);
+            } else {
+                kept::write_soon(path, bytes);
+            }
         }
     }
 
@@ -6577,6 +6725,10 @@ impl Drop for Hardware {
             if let Some(path) = &self.kept_pipelines {
                 save_pipeline_cache(&self.device, self.pipeline_cache, path);
             }
+            // FableOne: and the keys that go with them
+            if self.kept_written != self.kept_keys.len() {
+                self.write_kept_keys(true);
+            }
             self.device.destroy_pipeline_cache(self.pipeline_cache, None);
             for texture in self.textures.values() {
                 self.destroy_image(&texture.image);
@@ -7850,6 +8002,52 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// FableOne: a key a draw asked for is kept in the game's file of keys
+    /// when the renderer goes, and the next renderer for the game builds its
+    /// pipeline, and the generic one it falls back on, before any draw asks
+    #[test]
+    fn kept_keys_are_built_ahead_in_the_next_session() {
+        let dir = std::env::temp_dir().join(format!("zakuro-kept-{}", std::process::id()));
+        let kept = dir.join("pipelines.bin");
+        let open = || {
+            let made = own_device().and_then(|device| Hardware::with_device(Arc::new(device), false, Some(kept.clone())));
+            if std::env::var_os("DROIDDS_REQUIRE_VULKAN_TESTS").is_some() {
+                assert!(made.is_ok(), "required Vulkan test initialization failed");
+            }
+            made.ok()
+        };
+        let Some(mut first) = open() else { return };
+        let mut fragment = generic_keys(false)[0].fragment;
+        // a specialized key: one combiner stage that reads the primary color
+        fragment[FRAGMENT_CONSTANTS - 1] = 0;
+        fragment[0] = 0x0000_0000;
+        fragment[12] = 0;
+        let key = PipelineKey { blend: Some(0x7605_0101), logic_op: None, mask: 0xF, depth: true, vertex: VertexStage::Placed, fragment };
+        first.pipeline_for(key, false).expect("a pipeline to draw with");
+        assert_eq!(first.diagnostics().kept_keys_new, 1);
+        drop(first);
+        assert!(kept::keys_path(&kept).exists());
+
+        let mut second = open().expect("the device again");
+        // (tests make every pipeline where it's needed, see `waits`; the
+        // compiler threads are what builds kept pipelines)
+        second.waits = false;
+        let diagnostics = second.diagnostics();
+        assert_eq!(diagnostics.kept_keys_loaded, 1);
+        assert_eq!(diagnostics.kept_keys_new, 0);
+        let expected = kept::KeptKey::of(&key).key(second.shades);
+        let generic = PipelineKey { fragment: generic(&expected.fragment), ..expected };
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        while !(second.pipelines.contains_key(&expected) && second.pipelines.contains_key(&generic)) {
+            assert!(std::time::Instant::now() < deadline, "the kept pipelines were not built: {:?} {} {} {}", second.diagnostics(), second.pipelines.contains_key(&expected), second.pipelines.contains_key(&generic), second.prebuild.len());
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            second.collect();
+        }
+        assert!(second.diagnostics().kept_keys_prebuilt >= 1);
+        drop(second);
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     /// the generic pipelines made at the start are every one a draw can ask for while the blend state is dynamic

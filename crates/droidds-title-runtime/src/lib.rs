@@ -43,6 +43,10 @@ type Code = droidds_recompiler::Loaded;
 /// the recompiler made for this title on this device; without it the
 /// interpreter runs everything. The renderer policy is independent of how
 /// guest code is run.
+/// FableOne: the file in a game's data folder its compiled pipelines are kept
+/// in; the keys that say which pipelines to build go beside it, with `.keys`
+pub const KEPT_PIPELINES: &str = "pipelines.bin";
+
 pub struct GameOptions<'a> {
     pub input: &'a Path,
     pub code: Option<&'a Path>,
@@ -112,10 +116,13 @@ impl Session {
                     // CodexAstraUlt: This player reads fixed guest-sized planes
                     // through read_screen; remove unused upright captures while
                     // retaining native readback, rendering and guest visibility.
-                    .enable_hardware_renderer_with_presentation(
+                    // FableOne: the game's pipelines and their keys are kept
+                    // in its own data folder, so its next session builds them
+                    // while it starts instead of on the frame path
+                    .enable_hardware_renderer_keeping(
                         1,
                         None,
-                        None,
+                        Some(options.data_directory.join(KEPT_PIPELINES)),
                         options.vertex_shading,
                         FramebufferPresentation::NativeReadback,
                     )
@@ -490,6 +497,10 @@ impl Session {
             "resource_limit_events":gpu.resource_limit_events,"compiler_outstanding":gpu.compiler_outstanding,
             "compiler_peak":gpu.compiler_peak,"compiler_deferred":gpu.compiler_deferred,
             "compiler_failures":gpu.compiler_failures,"retained_shader_bytes":gpu.retained_shader_bytes,
+            // FableOne: the pipeline keys kept from earlier sessions, how many
+            // pipelines were built ahead of their draws, and keys new this session
+            "kept_keys_loaded":gpu.kept_keys_loaded,"kept_keys_prebuilt":gpu.kept_keys_prebuilt,
+            "kept_keys_new":gpu.kept_keys_new,
             "retained_translations":gpu.retained_translations,"retained_modules":gpu.retained_modules,
             "retained_pipelines":gpu.retained_pipelines,"retained_surfaces":gpu.retained_surfaces,
             // CodexAstraUlt: Deferred tiled work remains an accepted GPU

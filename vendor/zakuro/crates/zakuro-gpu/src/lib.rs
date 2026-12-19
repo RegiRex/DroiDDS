@@ -898,10 +898,27 @@ impl Gpu {
         policy: VertexShading,
         presentation: FramebufferPresentation,
     ) -> Result<String, String> {
+        let kept = title.and_then(raster::hardware::pipeline_cache);
+        self.enable_hardware_renderer_keeping(scale, device, kept, policy, presentation)
+    }
+
+    /// FableOne: as enable_hardware_renderer_with_presentation, with the file
+    /// the game's compiled pipelines are kept in named by the caller (an app's
+    /// own storage on Android, where the desktop's cache folders do not
+    /// exist); its keys go beside it, `<file>.keys`, and are built while the
+    /// game starts. None keeps nothing.
+    #[cfg(feature = "vulkan")]
+    pub fn enable_hardware_renderer_keeping(
+        &mut self,
+        scale: u32,
+        device: Option<std::sync::Arc<SharedDevice>>,
+        kept: Option<std::path::PathBuf>,
+        policy: VertexShading,
+        presentation: FramebufferPresentation,
+    ) -> Result<String, String> {
         if device.is_some() != (presentation == FramebufferPresentation::Direct) {
             return Err("framebuffer presentation does not match the shared-device contract".into());
         }
-        let kept = title.and_then(raster::hardware::pipeline_cache);
         let device = match device {
             Some(device) => device,
             None => std::sync::Arc::new(raster::hardware::own_device()?),
