@@ -105,6 +105,14 @@ impl KeptKey {
         }
     }
 
+    /// FableOne: the key w/ the fragment values raster.frag never reads cleared (see
+    /// hardware's canonical), for keys written before that was done; called on the thread
+    /// that reads the kept keys when a game starts
+    pub(super) fn canonical(mut self) -> Self {
+        super::canonical(&mut self.fragment);
+        self
+    }
+
     fn read(entry: &[u8]) -> Option<KeptKey> {
         let word = |at: usize| u32::from_le_bytes(entry[at..at + 4].try_into().unwrap());
         let [flags, logic_op, mask, _] = entry[..4].try_into().ok()?;

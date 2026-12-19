@@ -1067,6 +1067,106 @@ fn generic(fragment: &[u32; FRAGMENT_CONSTANTS]) -> [u32; FRAGMENT_CONSTANTS] {
     generic
 }
 
+/// FableOne: a draw's fragment constants w/ everything raster.frag never reads cleared,
+/// so draws that differ only in values a game left behind share one pipeline and one kept key.
+/// Games leave stale values in fields their current setup ignores; Project Typhoon (the
+/// owner's Wii recompilation) found 4,143 listed shaders were 554 once those were masked,
+/// so this runs before keys are looked up, kept or built ahead.
+/// It clears, per combiner stage, the sources and operands past the ones its op reads (and the
+/// whole alpha half when the color op is Dot3 RGBA, which takes alpha from the color), folds the
+/// sources raster.frag reads as "previous" into one, ops past 9 into 9 and scale 3 into 1x;
+/// the buffer updates no later stage reads; when lighting is off (it samples the units itself),
+/// the texture units and procedural texture no stage reads, w/ their coord choices;
+/// and the alpha test's function while the test is off.
+/// The generic shader reads the raw registers, so the_generic_fragment_shader_draws_like_the_specialized_ones
+/// checks this to the bit over random stale values. Called on the draw thread when a key is made,
+/// and when kept keys are read; touches nothing else.
+fn canonical(fragment: &mut [u32; FRAGMENT_CONSTANTS]) {
+    // the generic shader reads the registers, its constants are only which build it is
+    if fragment[FRAGMENT_CONSTANTS - 1] != 0 {
+        return;
+    }
+    // how many inputs raster.frag's combine_rgb and combine_alpha read per op
+    let color_inputs = |op: u32| match op {
+        0 => 1,
+        4 | 8 | 9 => 3,
+        _ => 2,
+    };
+    let alpha_inputs = |op: u32| match op {
+        0 | 6 | 7 => 1,
+        4 | 8 | 9 => 3,
+        _ => 2,
+    };
+    // source_value's default case: everything but these reads the previous stage's color
+    let source = |s: u32| if matches!(s, 0x0..=0x6 | 0xD | 0xE) { s } else { 0xF };
+    // which sources the stages read, to drop the buffer updates and units nobody reads
+    let mut buffer_reader = None;
+    let mut read = [false; 4];
+    for stage in 0..6 {
+        let (sources, operands, ops) = (fragment[stage], fragment[6 + stage], fragment[12 + stage]);
+        let color_op = (ops & 0xF).min(9);
+        let dot3_rgba = color_op == 7;
+        let alpha_op = if dot3_rgba { 0 } else { ((ops >> 16) & 0xF).min(9) };
+        let alphas = if dot3_rgba { 0 } else { alpha_inputs(alpha_op) };
+        let (mut kept_sources, mut kept_operands) = (0, 0);
+        for i in 0..3 {
+            if i < color_inputs(color_op) {
+                kept_sources |= source((sources >> (i * 4)) & 0xF) << (i * 4);
+                kept_operands |= operands & (0xF << (i * 4));
+            }
+            if i < alphas {
+                kept_sources |= source((sources >> (16 + i * 4)) & 0xF) << (16 + i * 4);
+                kept_operands |= operands & (0x7 << (12 + i * 4));
+            }
+        }
+        for i in 0..3 {
+            let color = (i < color_inputs(color_op)).then_some(i * 4);
+            let alpha = (i < alphas).then_some(16 + i * 4);
+            for shift in color.into_iter().chain(alpha) {
+                match (kept_sources >> shift) & 0xF {
+                    0xD => buffer_reader = Some(stage),
+                    s @ 0x3..=0x6 => read[s as usize - 3] = true,
+                    _ => {}
+                }
+            }
+        }
+        // a scale of 3 is 1x, like 0
+        let fold = |s: u32| if s == 3 { 0 } else { s };
+        let scale = fold(fragment[18 + stage] & 3) | fold((fragment[18 + stage] >> 16) & 3) << 16;
+        fragment[stage] = kept_sources;
+        fragment[6 + stage] = kept_operands;
+        fragment[12 + stage] = color_op | alpha_op << 16;
+        fragment[18 + stage] = scale;
+    }
+    // stage k's update reaches the buffer from stage k + 1 on, so it counts only below the last stage reading it
+    let updates = match buffer_reader {
+        Some(last) => (0..last.min(4)).fold(0, |bits, k| bits | (0x1100u32 << k)),
+        None => 0,
+    };
+    fragment[24] &= updates;
+    if fragment[26] == 0 {
+        let mut config = fragment[25];
+        for (unit, &is_read) in read.iter().enumerate().take(3) {
+            if !is_read {
+                config &= !(1 << unit);
+            }
+        }
+        if !read[3] {
+            config &= !0x400;
+        }
+        if config & 0x400 == 0 {
+            config &= !0x300;
+        }
+        if config & 4 == 0 {
+            config &= !(1 << 13);
+        }
+        fragment[25] = config;
+    }
+    if fragment[27] & 1 == 0 {
+        fragment[27] = 0;
+    }
+}
+
 /// the depth mode constant's bit for the build of raster.frag that works depth out itself
 const WRITES_DEPTH: u32 = 4;
 
@@ -4119,6 +4219,8 @@ impl Hardware {
         let mut queued: QuickSet<PipelineKey> = QuickSet::default();
         let mut own = Vec::with_capacity(keys.len());
         for kept in keys {
+            // FableOne: keys kept before canonical cleared stale values become the keys draws make now
+            let kept = kept.canonical();
             if !self.kept_known.insert(kept) {
                 continue;
             }
@@ -4777,6 +4879,8 @@ impl Hardware {
         fragment[26] = draw.lighting.is_some() as u32;
         fragment[27] = r[REG_ALPHA_TEST] & 0x71;
         fragment[28] = depth_flags | ((writes_depth as u32) * WRITES_DEPTH);
+        // FableOne: values the shader never reads are cleared, see canonical
+        canonical(&mut fragment);
         // what stands in for a translated program's pipeline (the interpreter) has the program staged and bound anyway
         // what's dynamic gets set below instead of held by the pipeline
         let dynamic = self.dynamic;
@@ -8118,6 +8222,90 @@ mod tests {
         hardware.pipeline(other).expect("a pipeline");
         assert_eq!(hardware.diagnostics().compile_waits, 1);
         assert!(hardware.diagnostics().compile_wait_longest > std::time::Duration::ZERO);
+    }
+
+    /// FableOne: canonical clears exactly what raster.frag never reads: unread inputs,
+    /// the alpha half under Dot3 RGBA, updates no stage reads, unread units w/o lighting and an off alpha test's function,
+    /// and doing it twice changes nothing
+    #[test]
+    fn canonical_clears_only_what_the_shader_never_reads() {
+        // every stage replaces w/ the previous color, as games leave the stages they don't use
+        let clean = || {
+            let mut fragment = [0u32; FRAGMENT_CONSTANTS];
+            fragment[..6].fill(0x000F_000F);
+            fragment
+        };
+        let canonical_of = |mut fragment: [u32; FRAGMENT_CONSTANTS]| {
+            canonical(&mut fragment);
+            fragment
+        };
+        // a replace reads its first source and operand only, sources 7 to C read the previous color, scale 3 is 1x
+        let mut stale = clean();
+        stale[0] = 0x0DE7_0E4C;
+        stale[6] = 0x0077_7FF0;
+        stale[18] = 0x0003_0003;
+        let mut expected = clean();
+        expected[6] = 0x7000;
+        assert_eq!(canonical_of(stale), expected);
+        // a lerp reads all three, so nothing goes; it reads unit 0, the constant and the buffer
+        let mut lerp = clean();
+        lerp[1] = 0x0EDF_03DE;
+        lerp[7] = 0x0012_3123;
+        lerp[13] = 0x0004_0004;
+        lerp[24] = 0x1100;
+        lerp[25] = 1;
+        assert_eq!(canonical_of(lerp), lerp);
+        // Dot3 RGBA takes alpha from the color: the alpha inputs and op go, the alpha scale stays
+        let mut dot3 = clean();
+        dot3[2] = 0x0444_0034;
+        dot3[8] = 0x0055_5011;
+        dot3[14] = 0x0002_0007;
+        dot3[20] = 0x0001_0001;
+        dot3[25] = 3;
+        let mut expected = clean();
+        expected[2] = 0x34;
+        expected[8] = 0x11;
+        expected[14] = 7;
+        expected[20] = 0x0001_0001;
+        expected[25] = 3;
+        assert_eq!(canonical_of(dot3), expected);
+        // w/ no stage reading the buffer, every update goes; one reading it in stage 2 keeps stages 0 and 1's
+        let mut updates = clean();
+        updates[24] = 0xFF00;
+        assert_eq!(canonical_of(updates)[24], 0);
+        updates[2] = 0x000F_00FD;
+        updates[14] = 0x0000_0001;
+        assert_eq!(canonical_of(updates)[24], 0x3300);
+        // unread units, the procedural texture and their coord choices go w/o lighting, and stay w/ it
+        let mut units = clean();
+        units[25] = 0x2707;
+        assert_eq!(canonical_of(units)[25], 0);
+        units[26] = 1;
+        assert_eq!(canonical_of(units)[25], 0x2707);
+        // an off alpha test's function goes, an on one's stays
+        let mut test = clean();
+        test[27] = 0x70;
+        assert_eq!(canonical_of(test)[27], 0);
+        test[27] = 0x71;
+        assert_eq!(canonical_of(test)[27], 0x71);
+        // the generic shader's constants are left alone
+        let mut generic = GENERIC;
+        generic[25] = 0x400;
+        assert_eq!(canonical_of(generic), generic);
+        // twice is once, over random stale values
+        let mut seed = 7u32;
+        let mut random = || {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            seed
+        };
+        for _ in 0..1000 {
+            let mut fragment: [u32; FRAGMENT_CONSTANTS] = std::array::from_fn(|_| random());
+            fragment[FRAGMENT_CONSTANTS - 1] = 0;
+            let once = canonical_of(fragment);
+            assert_eq!(canonical_of(once), once);
+        }
     }
 
     /// the generic pipelines made at the start are every one a draw can ask for while the blend state is dynamic
