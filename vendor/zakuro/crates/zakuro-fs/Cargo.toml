@@ -2,7 +2,7 @@
 # workspace; runtime tests and APK builds resolve through one reviewed lockfile.
 [package]
 name = "zakuro-fs"
-version = "0.2.27"
+version = "0.2.33"
 edition = "2021"
 license = "MIT"
 

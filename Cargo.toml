@@ -24,10 +24,12 @@ rust-version = "1.95"
 publish = false
 
 [workspace.dependencies]
-recomp-abi = { git = "https://github.com/fearkov/3dsrecomp", rev = "c3f21f94ba50d688025febc8974ff348d471b587", default-features = false, features = ["load"] }
-zakuro-cpu = { git = "https://github.com/fearkov/zakuro", rev = "412900a5a020301da15c1cc382585e05a489a535" }
+# FableOne: the interface Zakuro v0.2.33 runs code through. It still runs code
+# made for version 4, which is what droidds-recompiler emits.
+recomp-abi = { git = "https://github.com/fearkov/3dsrecomp", rev = "730fbac3b104a904d1a3d2faab8b3c903fad7a09", default-features = false, features = ["load"] }
+zakuro-cpu = { git = "https://github.com/fearkov/zakuro", rev = "14e5786904727f8438600741e6b74b65be5e9f42" }
 # CodexAstraUlt: Actual loader/HLE/PICA integration uses reviewed local patches.
-zakuro-common = { git = "https://github.com/fearkov/zakuro", rev = "412900a5a020301da15c1cc382585e05a489a535" }
+zakuro-common = { git = "https://github.com/fearkov/zakuro", rev = "14e5786904727f8438600741e6b74b65be5e9f42" }
 zakuro-core = { path = "vendor/zakuro/crates/zakuro-core" }
 zakuro-fs = { path = "vendor/zakuro/crates/zakuro-fs", features = ["testing"] }
 # FableOne: "jit" compiles the vertex shaders the CPU runs to machine code

@@ -94,7 +94,14 @@ pub struct Stats {
 
 /// FableOne: Raised whenever the code this crate generates changes, so images made
 /// by an older recompiler are made again rather than run.
-pub const REVISION: u32 = 1;
+/// FableOne: 2 since entry functions return a u32, as recomp-abi 8 calls them.
+pub const REVISION: u32 = 2;
+
+/// FableOne: The recomp-abi version the generated code is made for. It sends
+/// every svc to the host's loop and never calls Host::svc, which is version 4,
+/// the oldest one Zakuro v0.2.33 still runs. `recomp_abi::ABI` (8) would tell
+/// Zakuro it may answer svcs inside the code, which this code cannot do.
+pub const CODE_ABI: u32 = recomp_abi::OLDEST_ABI;
 
 /// FableOne: The hash an image carries of the code it was made from, 64-bit FNV-1a,
 /// which a host compares with the code it is about to run.
@@ -129,7 +136,7 @@ impl Image {
         bytes.extend_from_slice(MAGIC);
         for word in [
             self.arch.tag(),
-            recomp_abi::ABI,
+            CODE_ABI,
             self.entries.len() as u32,
             self.code.len() as u32,
             self.stats.functions,
@@ -167,8 +174,8 @@ impl Image {
             2 => Arch::X86_64,
             other => return Err(format!("unknown processor {other}")),
         };
-        if word(1)? != recomp_abi::ABI {
-            return Err(format!("made for version {} of the interface, this is {}", word(1)?, recomp_abi::ABI));
+        if word(1)? != CODE_ABI {
+            return Err(format!("made for version {} of the interface, this is {CODE_ABI}", word(1)?));
         }
         if word(7)? != REVISION {
             return Err(format!("made by revision {} of the recompiler, this is {REVISION}", word(7)?));

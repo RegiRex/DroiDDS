@@ -120,7 +120,7 @@ impl Loaded {
         unsafe {
             Linked::new(
                 program_id,
-                recomp_abi::ABI,
+                crate::CODE_ABI,
                 self.entries.as_ptr().cast(),
                 self.entries.len() as u32,
                 std::ptr::NonNull::<Entry>::dangling().as_ptr().cast(),

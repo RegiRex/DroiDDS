@@ -36,6 +36,8 @@ pub struct TextureCopyDiagnostics {
     pub calls: u64,
     pub contiguous_calls: u64,
     pub strided_calls: u64,
+    /// FableOne: copies the GPU made itself, out of a buffer it drew.
+    pub gpu_calls: u64,
     pub wall: Duration,
     pub input_sync_wall: Duration,
     pub output_sync_wall: Duration,

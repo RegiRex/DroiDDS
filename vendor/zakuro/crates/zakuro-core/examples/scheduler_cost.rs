@@ -8,8 +8,10 @@ use zakuro_cpu::Bus;
 use recomp_abi::{Context, Entry, EXIT_BUDGET};
 
 const BASE: u32 = 0x0010_0000;
-unsafe extern "C" fn spin(ctx: *mut Context) {
+// FableOne: recomp-abi 8's Code returns a u32, STOPPED here.
+unsafe extern "C" fn spin(ctx: *mut Context) -> u32 {
     unsafe { (*ctx).budget = 0; (*ctx).exit = EXIT_BUDGET; }
+    recomp_abi::STOPPED
 }
 static ENTRIES: [Entry; 1] = [Entry { address: BASE, code: spin }];
 

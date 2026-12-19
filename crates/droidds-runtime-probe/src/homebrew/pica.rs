@@ -170,9 +170,12 @@ pub fn template(panel: Panel) -> Template {
         (target - 0x1f00_0000 + 0x1800_0000) >> 3,
     );
     commands.write(REG_COLOR_BUFFER_FORMAT, 4);
+    // FableOne: bit 24 set, as titles set it, has the buffer's rows run
+    // bottom up. Zakuro v0.2.33 (upstream 75ca944) draws upside down into a
+    // buffer whose bit is clear, as the console does.
     commands.write(
         REG_FRAMEBUFFER_DIMENSIONS,
-        240 | ((panel.width() - 1) << 12),
+        240 | ((panel.width() - 1) << 12) | 1 << 24,
     );
     commands.write(REG_COLOR_BUFFER_WRITE, 0xf);
     commands.write(REG_DEPTH_COLOR_MASK, 0xf << 8);

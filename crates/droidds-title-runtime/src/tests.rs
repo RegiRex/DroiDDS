@@ -512,7 +512,9 @@ fn actual_generated_native_title_executes_and_exits_without_fabricated_frame() {
     }
     assert!(exited);
     let report = session.report();
-    assert_eq!(report["cycles"], 606);
+    // FableOne: 606 instructions, plus the wait for each of the five service
+    // replies, which Zakuro v0.2.33 (upstream fdc20cf) has last about 39 us.
+    assert_eq!(report["cycles"], 52886);
     assert_eq!(report["native_instructions"], 606);
     assert_eq!(report["gpu"]["draw_calls"], 2);
     assert_eq!(report["frames_delivered"], 0);
