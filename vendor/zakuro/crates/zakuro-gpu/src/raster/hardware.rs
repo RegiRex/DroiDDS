@@ -2362,7 +2362,8 @@ impl Hardware {
             // pipelines w/ other blend states quickly when draws need them (Claudhar measured 8 variants in 112
             // pipelines at 175 ms warm against over a second cold on the Thor's driver)
             if !hardware.waits {
-                for key in generic_keys(hardware.shades) {
+                let keys: Vec<PipelineKey> = generic_keys(hardware.shades).into_iter().filter(|key| hardware.builds_ahead(key)).collect();
+                for key in keys {
                     let module = hardware.vertex_module(key.vertex);
                     hardware.compiler.send_generic(Job::Compile(key, module), hardware.limits.jobs);
                 }
@@ -4159,7 +4160,7 @@ impl Hardware {
             return;
         }
         while let Some(&key) = self.prebuild.front() {
-            if self.pipelines.contains_key(&key) || self.compiler.asked.contains(&key) {
+            if self.pipelines.contains_key(&key) || self.compiler.asked.contains(&key) || !self.builds_ahead(&key) {
                 self.prebuild.pop_front();
                 continue;
             }
@@ -4176,6 +4177,15 @@ impl Hardware {
             self.prebuild.pop_front();
             self.prebuilt += 1;
         }
+    }
+
+    /// FableOne: is a pipeline built ahead of the draws: not one with the
+    /// interpreting vertex shader once the driver refused it, nor where a test
+    /// makes the driver refuse it (DROIDDS_REJECT_VERTEX_INTERPRETER), which
+    /// only the draw's own attempt imitates; that attempt is what tells the
+    /// renderer to shade those draws another way
+    fn builds_ahead(&self, key: &PipelineKey) -> bool {
+        key.vertex != VertexStage::Interpreted || !(self.rejects_interpreter || self.interpreter_rejected)
     }
 
     /// FableOne: notes a key a draw asked for, for the game's file of keys
