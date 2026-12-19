@@ -38,8 +38,9 @@ minutes of the same route, then back to the menu or library.
 
 ## What will be worked out from them
 
-- CPU per frame in DroiDDS: (`core_slice_wall_s` minus `svc_wall_s`) divided
-  by `frames`, against Claudhar's "Rem" ms. Same scene, so per frame is fair;
+- CPU per frame in DroiDDS: the time in recompiled code (the core slices'
+  wall time minus the time in system calls, as the `device-runs.csv` columns
+  `core_slice_wall_s` and `svc_wall_s` were worked out) divided by `frames`, against Claudhar's "Rem" ms. Same scene, so per frame is fair;
   DroiDDS's whole-game speed is not comparable, its renderer is far slower.
 - From run 3: `kept_keys_loaded`, `kept_keys_prebuilt`, `pipelines_prepared`
   (true means everything was built before the first frame),
