@@ -6857,7 +6857,19 @@ fn dynamic_state(instance: &ash::Instance, physical: vk::PhysicalDevice, logic_o
         && supported3.extended_dynamic_state3_color_blend_enable == vk::TRUE
         && supported3.extended_dynamic_state3_color_blend_equation == vk::TRUE
         && supported3.extended_dynamic_state3_color_write_mask == vk::TRUE;
+    // FableOne: Mesa's lavapipe keeps the first logic op a render pass draws
+    // with when vkCmdSetLogicOpEXT changes it between draws, even when it is
+    // set before every draw (seen with Mesa 25.2.8 in the_gpu_blends_and_
+    // masks_like_the_cpu), so on it the op goes in the pipeline instead.
+    let lavapipe = {
+        let mut driver = vk::PhysicalDeviceDriverProperties::default();
+        let mut properties = vk::PhysicalDeviceProperties2::default().push_next(&mut driver);
+        // safe bc the physical device came from this instance
+        unsafe { instance.get_physical_device_properties2(physical, &mut properties) };
+        driver.driver_id == vk::DriverId::MESA_LLVMPIPE
+    };
     let logic_op = blend
+        && !lavapipe
         && logic_ops
         && two
         && supported2.extended_dynamic_state2_logic_op == vk::TRUE

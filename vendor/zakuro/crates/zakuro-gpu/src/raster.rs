@@ -5922,7 +5922,13 @@ mod tests {
                 if cull == 0 {
                     assert!(drawn > 50, "case {number}, only {drawn} pixels drawn");
                 }
-                assert!(a == b, "case {number}, flip {flip:X}, cull {cull}: the arrays decode differently");
+                // FableOne: the same vertices shaded from decoded inputs and from the raw arrays can land a
+                // float a hair apart (Mesa lavapipe contracts the shader's multiply-adds differently on the two
+                // paths), which turns one pixel of an interpolated color a step, as the blend test allows. a
+                // wrong decode moves whole triangles or colors, far past a step.
+                let off = a.iter().zip(&b).map(|(p, q)| p.abs_diff(*q)).max().unwrap_or(0);
+                let pixels = a.chunks(4).zip(b.chunks(4)).filter(|(p, q)| p != q).count();
+                assert!(off <= 1 && pixels <= 2, "case {number}, flip {flip:X}, cull {cull}: the arrays decode differently, {pixels} pixels up to {off} off");
             }
         }
     }
