@@ -11,8 +11,8 @@ questions with a handful of runs instead of a PC benchmark:
 
 ## What to install
 
-- DroiDDS dev build `DroiDDS-dev-aba6715` from Actions run 50468900648
-  (PR 4, which also carries PR 3's Zakuro v0.2.33 rebase, which has not run
+- DroiDDS dev build `DroiDDS-dev-2490c7d` from Actions run 50473634218
+  (PR 4, with stale shader-key values cleared, which also carries PR 3's Zakuro v0.2.33 rebase, which has not run
   on the Thor yet). If it fails to start a game, that is a finding too: note
   what was on screen.
 - Claudhar 0.2.4 as already installed.
