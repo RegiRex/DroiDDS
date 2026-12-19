@@ -932,6 +932,14 @@ impl Gpu {
         Ok(name)
     }
 
+    /// FableOne: waits while a game loads, at most `longest`, for the
+    /// pipelines the renderer builds ahead of the draws (see
+    /// Hardware::prepare); whether all were made, none without a renderer
+    #[cfg(feature = "vulkan")]
+    pub fn prepare_hardware(&mut self, longest: std::time::Duration) -> Option<bool> {
+        self.resources.hardware.as_mut().map(|hardware| hardware.prepare(longest))
+    }
+
     /// CodexAstraUlt: Lifetime hardware evidence for the bounded runtime proof.
     #[cfg(feature = "vulkan")]
     pub fn hardware_diagnostics(&self) -> Option<HardwareDiagnostics> {

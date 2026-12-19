@@ -1400,6 +1400,10 @@ pub struct HardwareDiagnostics {
     pub kept_keys_loaded: usize,
     pub kept_keys_prebuilt: usize,
     pub kept_keys_new: usize,
+    // FableOne: draws that waited for the driver to compile their pipeline,
+    // and the longest of those waits; both must stay 0 in play
+    pub compile_waits: u64,
+    pub compile_wait_longest: std::time::Duration,
     pub dynamic_blend: bool,
     pub dynamic_logic_op: bool,
     // CodexAstraUlt: GPU rasterization can legitimately use the CPU PICA vertex
@@ -2353,7 +2357,11 @@ impl Hardware {
                 vk::ImageAspectFlags::COLOR,
             )?;
             // the generic pipelines, while the title starts, a draw that needs one b4 it's made makes it itself, like b4
-            if dynamic.blend && !hardware.waits {
+            // FableOne: also w/o dynamic blend state, where a draw's generic pipeline holds its blend state too:
+            // these then have the driver compile each build of the generic shader once, and its cache makes the
+            // pipelines w/ other blend states quickly when draws need them (Claudhar measured 8 variants in 112
+            // pipelines at 175 ms warm against over a second cold on the Thor's driver)
+            if !hardware.waits {
                 for key in generic_keys(hardware.shades) {
                     let module = hardware.vertex_module(key.vertex);
                     hardware.compiler.send_generic(Job::Compile(key, module), hardware.limits.jobs);
@@ -3579,8 +3587,38 @@ impl Hardware {
             self.pipelines.len() + 1,
             started.elapsed().as_secs_f64() * 1000.0
         );
+        // FableOne: a draw held up while the driver compiled its pipeline,
+        // which must not happen in play: counted, with the longest such wait,
+        // except in the synchronous mode tests use (`waits`), which asks for it
+        if !self.waits {
+            let waited = started.elapsed();
+            self.diagnostics.compile_waits = self.diagnostics.compile_waits.saturating_add(1);
+            self.diagnostics.compile_wait_longest = self.diagnostics.compile_wait_longest.max(waited);
+            if self.diagnostics.compile_waits <= 16 {
+                log::warn!("a draw waited {:.1} ms for its pipeline to compile", waited.as_secs_f64() * 1000.0);
+            }
+        }
         self.pipelines.insert(key, pipeline);
         Ok(pipeline)
+    }
+
+    /// FableOne: waits, while a game loads, until the pipelines queued to be
+    /// built ahead of the draws are made (the generic ones and the game's kept
+    /// keys), at most `longest`, so the first frames do not compile any.
+    /// Says whether all of them were made in time; those that were not go on
+    /// being built in the background. On the thread that owns the renderer.
+    pub(crate) fn prepare(&mut self, longest: std::time::Duration) -> bool {
+        let deadline = std::time::Instant::now() + longest;
+        loop {
+            self.collect();
+            if self.prebuild.is_empty() && self.compiler.admission.outstanding == 0 {
+                return true;
+            }
+            if self.waits || std::time::Instant::now() >= deadline {
+                return false;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
     }
 
     /// the pipeline for a key when the disk cache has it, made w/o compiling anything
@@ -4107,9 +4145,9 @@ impl Hardware {
     }
 
     /// FableOne: is this one of the generic pipelines queued when the renderer
-    /// was made (with dynamic blend state, generic_keys), which need no second job
+    /// was made (generic_keys), which need no second job
     fn generic_made_at_start(&self, key: &PipelineKey) -> bool {
-        self.dynamic.blend && !self.waits && key.blend.is_none() && key.logic_op.is_none() && key.mask == 0xF
+        !self.waits && key.blend.is_none() && key.logic_op.is_none() && key.mask == 0xF
     }
 
     /// FableOne: hands kept pipelines to the compiler threads while their
@@ -8048,6 +8086,28 @@ mod tests {
         assert!(second.diagnostics().kept_keys_prebuilt >= 1);
         drop(second);
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// FableOne: pipelines built ahead while a game loads draw without a
+    /// wait in play, and a draw whose pipeline is not there is counted as a
+    /// compile waited for, with the time it took
+    #[test]
+    fn pipelines_built_ahead_cost_no_waits_and_others_are_counted() {
+        let Ok(mut hardware) = Hardware::new() else { return };
+        // (tests build every pipeline where it's needed, see `waits`; play does not)
+        hardware.waits = false;
+        let keys = generic_keys(hardware.shades);
+        hardware.prebuild.extend(keys.iter().copied());
+        assert!(hardware.prepare(std::time::Duration::from_secs(60)), "the pipelines were not built in time");
+        for &key in &keys {
+            hardware.pipeline_for(key, false).expect("a pipeline");
+        }
+        assert_eq!(hardware.diagnostics().compile_waits, 0);
+        // a blend state the generic pipelines hold, where blending is not dynamic, and no draw had before
+        let other = PipelineKey { blend: Some(0x7605_0101), mask: 0x7, ..keys[0] };
+        hardware.pipeline(other).expect("a pipeline");
+        assert_eq!(hardware.diagnostics().compile_waits, 1);
+        assert!(hardware.diagnostics().compile_wait_longest > std::time::Duration::ZERO);
     }
 
     /// the generic pipelines made at the start are every one a draw can ask for while the blend state is dynamic
