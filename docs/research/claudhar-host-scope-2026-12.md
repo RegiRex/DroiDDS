@@ -69,15 +69,53 @@ RF fork, and B would make DroiDDS's recompiler a part of it. That is the
 owner's decision. Neither repository's licence stops it: Claudhar is
 GPL-3.0-or-later, and DroiDDS has no licence yet.
 
-## Open questions to settle before building
+## The three open questions, from the code
 
-- Does recompiled code beat Dynarmic by enough on the Thor? Claudhar's
-  Xenoblade runs at a median of 600%+ in turbo at 4x, limited by the GPU, so the
-  CPU gain shows where the CPU is the limit (Dark Moon's cold scenes, Sonic).
-  DroiDDS's own numbers on the Thor are one run (99.52% of instructions native in
-  Dark Moon), not a speed comparison.
-- Self-modifying code and CROs (loadable modules): DroiDDS interprets modules
-  today; in Claudhar they would run on Dynarmic, which handles them now.
-- Does Azahar's memory system allow the direct-pointer fast path for the code's
-  reads and writes, or do they all go through callbacks? This decides how much
-  of the native speed survives.
+**Memory: the fast path survives.** The generated code reads and writes guest
+memory through two tables of page pointers in its context (`read_pages`,
+`write_pages` in recomp-abi's `Context`). A null entry sends the access to the
+host's callback. RF's page table (`src/core/memory.h`, `PageTable::Pointers`)
+already holds the pointer per page that Dynarmic uses, null where the renderer
+watches the page. It also keeps pages the renderer only needs to see *writes* to
+as read-only (`SetReadOnly`, `IsShownReadOnly`), so reads stay direct there. So
+`write_pages` is RF's pointer array as it is, and `read_pages` is that array plus
+the read-only pages, kept in step by the same calls that change it. The callbacks
+are Azahar's `Memory::Read8/16/32` and `Write8/16/32`, which already flush and
+invalidate what the renderer keeps.
+
+**Timing: maps directly.** The code charges each block's instruction count
+against `Context::budget` and returns when it runs out. Azahar gives a CPU core
+a tick budget per slice through CoreTiming, as it does Dynarmic. Recomp-abi's
+in-place system calls and clock reads (versions 7 and 8) stay off, as in
+DroiDDS today, so every SVC goes through Azahar's kernel.
+
+**Loadable modules and anything not recompiled: Dynarmic runs them.** When
+`lookup` finds no recompiled code for an address (a CRO module, code written at
+run time, a jump the recompiler could not follow), the backend runs Dynarmic for
+a slice from there, then looks again. That is how RF's native execution already
+hands work back to the JIT (`arm_nce.cpp`, after a fault). One instruction the
+recompiler left out goes to a single Dynarmic step (`interpret`).
+
+## What this does not settle: is it faster?
+
+RF already keeps Dynarmic's compiled code between sessions (its JIT code cache,
+`src/core/arm/dynarmic/jit_code_cache.h`). So on Claudhar the gain would not be
+compile time. It would only be the quality of the code: whole functions with
+registers held across blocks and direct calls, against Dynarmic's blocks. Nobody has
+measured that difference. Measure before building the backend: run the same
+game code through both on the PC (DroiDDS's recompiler and the Dynarmic build
+Claudhar uses), and compare host instructions and time per guest instruction.
+That is one or two days and decides whether B is worth weeks.
+
+Where it matters most: Claudhar's Xenoblade is GPU-limited on the Thor at
+600%+, so a faster CPU shows only in CPU-limited scenes (Dark Moon's cold
+scenes, Sonic).
+
+## Proposed order
+
+1. Measure recompiled code against Dynarmic on the PC (above).
+2. If it wins clearly: build `ARM_Recompiled` in Claudhar on a branch, run
+   the authored test games from `droidds-runtime-probe`, then Dark Moon on the
+   Thor against stock Claudhar.
+3. Install in Claudhar: select a game, Install, recompile into the build folder.
+4. The install-time pipeline trace, filling Claudhar's own shader cache.
