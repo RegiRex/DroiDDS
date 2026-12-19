@@ -111,6 +111,70 @@ Where it matters most: Claudhar's Xenoblade is GPU-limited on the Thor at
 600%+, so a faster CPU shows only in CPU-limited scenes (Dark Moon's cold
 scenes, Sonic).
 
+## What Project Typhoon adds (Tanner's Wii shader tour, read 2026-12-19)
+
+Typhoon's write-up, README, `tour.h` and `tour.cpp` were read in full. What
+carries over, with where it lands here:
+
+1. **Shrink the key before collecting lists.** Typhoon's Pandora's Tower list
+   held 4,143 entries that were 554 shaders once stale register values were
+   masked. Both 3DS renderers here only half do this. Zakuro keeps the bits
+   the shader reads (`hardware.rs`, the `fragment[..]` masks), and RF clears
+   the alpha function when the test is off and Dot3 stages' alpha half
+   (`pica_fs_config.cpp`). Neither clears what a stage's op ignores: the
+   second and third sources and operands of a Replace, the third of
+   Modulate or Add, the combiner-buffer update bits when no later stage reads
+   the buffer, or the wrap and type of a texture unit that is off. These are
+   the PICA's stale values, and the canonical form is the same rule in both
+   renderers. It applies to DroiDDS's kept key list (PR 4) today and to the
+   Claudhar trace later. It has to land before any list is collected, or the
+   lists fill with duplicates.
+2. **Prove each canonical key draws the same.** Typhoon keeps a list line
+   only if regenerating from it gives the same source. The 3DS equivalent:
+   a test that draws random register states once with the raw key and once
+   with the canonical key (lavapipe in CI) and requires identical pixels.
+   The kept file's own round trip (encode, decode, same key) is already
+   tested in `kept.rs`.
+3. **Ship lists per game, so players only compile.** The tour is run once
+   by us; players get its list and compile it at install. DroiDDS's kept
+   keys hold only register values (blend, mask, depth, the 30 fragment
+   constants and a shaded flag), never vertex program code, so a list per
+   title ID could be bundled with the app, like Typhoon's shipped list.
+   RF's disk cache is different: its vertex entries hold the game's own
+   shader programs, so only its fragment and pipeline keys could be shipped.
+   Whether a register list counts as "generated from a game" under DroiDDS's
+   rules is Tanner's call.
+4. **The tour runner itself.** `tour.cpp` is game-neutral C++17 (stop file,
+   waits, retries, keep-alive, scans, a TSV of new shaders per stop). It can
+   go into Claudhar as is, under `src/claudhar/tour/`, once Tanner picks its
+   licence (the README says none is chosen yet; Claudhar needs GPL-3-compatible).
+   DroiDDS is Rust, so its install pass would port the same logic (about 200
+   lines) rather than link C++.
+5. **The guest-call helper.** Typhoon calls the game's own "load area",
+   "place player", "set HP" and "start event" functions from a per-frame
+   input hook. For the 3DS: r0 to r3 then the stack, sp 8-byte aligned, lr
+   set to a return address the host watches, answer in r0. In DroiDDS that
+   is a `lookup` plus a call on the recomp-abi Context; in Claudhar it is a
+   saved Dynarmic context run until it reaches the watched lr. Both are about
+   a page of code.
+6. **Background running.** The tour renders on the real GPU with no window
+   and silent audio that still consumes samples. DroiDDS's title runtime
+   already opens games with no surface in its tests (inferred from the test
+   harness, not yet tried with a real game).
+
+What it does not change: each game still needs a plug-in (its "load area",
+"where am I", "place player", "don't die", "start event"), found by reverse
+engineering. There is no generic warp for every game, which answers the
+earlier question about generating warp mods automatically. Typhoon's
+fallback, a recorded human playthrough with recording on, is the realistic
+first list for Dark Moon, Xenoblade and Sonic, with tours filling gaps later.
+
+DroiDDS is already past one of Typhoon's open pitfalls: Typhoon's prepare
+step compiles shader modules but not pipelines, while PR 4 builds whole
+pipelines from the kept keys at load. Typhoon's numbers set the bar: 1,571
+shaders prepared in about 37 s the first time and 10 s from its cache;
+PR 4 caps the prepare at 20 s.
+
 ## Proposed order
 
 1. Measure recompiled code against Dynarmic on the PC (above).
@@ -119,3 +183,7 @@ scenes, Sonic).
    Thor against stock Claudhar.
 3. Install in Claudhar: select a game, Install, recompile into the build folder.
 4. The install-time pipeline trace, filling Claudhar's own shader cache.
+
+The key canonicalisation and its draw-equality test (Typhoon item 1 and 2)
+do not depend on the measurement: they help the kept lists in DroiDDS today
+and any Claudhar list later, so they can go first.
