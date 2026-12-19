@@ -154,8 +154,16 @@ fn guest() -> MemFlagsData {
 pub(crate) fn code_signature(call_conv: CallConv) -> Signature {
     let mut signature = Signature::new(call_conv);
     signature.params.push(AbiParam::new(I64));
+    // FableOne: recomp-abi's Code returns a u32 since ABI 8: the pc it wrote,
+    // or STOPPED. Hosts go by `exit` and the context, never by this value,
+    // but the type has to match what they call.
+    signature.returns.push(AbiParam::new(I32));
     signature
 }
+
+/// FableOne: recomp_abi::STOPPED, what code returns when it did not return
+/// to a caller with a pc.
+pub(crate) const STOPPED: u32 = u32::MAX;
 
 /// FableOne: The function every image starts with: runs the code the host finds for
 /// `r[15]`, or leaves for the host to carry on when there is none.
@@ -181,13 +189,15 @@ pub(crate) fn lookup_call(env: &Env, fctx: &mut FunctionBuilderContext) -> ir::F
     let (found, missing) = (b.create_block(), b.create_block());
     b.ins().brif(code, found, &[], missing, &[]);
     b.switch_to_block(found);
-    b.ins().call_indirect(code_sig, code, &[ctx]);
-    b.ins().return_(&[]);
+    let call = b.ins().call_indirect(code_sig, code, &[ctx]);
+    let result = b.inst_results(call)[0];
+    b.ins().return_(&[result]);
     b.switch_to_block(missing);
     b.set_cold_block(missing);
     let unwind = b.ins().iconst(I32, EXIT_UNWIND as i64);
     b.ins().store(flags(), unwind, ctx, layout::EXIT);
-    b.ins().return_(&[]);
+    let stopped = b.ins().iconst(I32, STOPPED as i64);
+    b.ins().return_(&[stopped]);
     b.seal_all_blocks();
     b.finalize(env.frontend);
     func
@@ -361,7 +371,8 @@ impl Tx<'_, '_> {
         // the way out every call that stopped shares
         if let Some(block) = self.plain_return.take() {
             self.b.switch_to_block(block);
-            self.b.ins().return_(&[]);
+            let stopped = self.c32(STOPPED);
+            self.b.ins().return_(&[stopped]);
         }
     }
 
@@ -627,7 +638,8 @@ impl Tx<'_, '_> {
     fn leave(&mut self, exit: u32) {
         let exit = self.c32(exit);
         self.store_field(exit, layout::EXIT);
-        self.b.ins().return_(&[]);
+        let stopped = self.c32(STOPPED);
+        self.b.ins().return_(&[stopped]);
         self.open = false;
     }
 
@@ -635,7 +647,7 @@ impl Tx<'_, '_> {
     pub fn ret(&mut self, pc: Value) {
         self.sync_out();
         self.store_field(pc, layout::R + 60);
-        self.b.ins().return_(&[]);
+        self.b.ins().return_(&[pc]);
         self.open = false;
     }
 
@@ -744,7 +756,8 @@ impl Tx<'_, '_> {
     /// FableOne: Runs the callee and returns to the caller with whatever it left.
     pub fn tail(&mut self, callee: Callee) {
         self.enter(&callee);
-        self.b.ins().return_(&[]);
+        let stopped = self.c32(STOPPED);
+        self.b.ins().return_(&[stopped]);
         self.open = false;
     }
 

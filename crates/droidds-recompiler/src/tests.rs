@@ -177,7 +177,13 @@ unsafe extern "C" fn lookup(ctx: *mut Context, address: u32) -> Option<Code> {
     unsafe { machine(ctx).code.lookup(address) }
 }
 
-static HOST: Host = Host { read8, read16, read32, write8, write16, write32, interpret, lookup };
+// FableOne: recomp-abi 8 added Host::svc for code that answers svcs itself.
+// Code made for version 4, which this recompiler makes, never calls it.
+unsafe extern "C" fn svc(_ctx: *mut Context, _address: u32) {
+    unreachable!("code made for interface version 4 never calls Host::svc");
+}
+
+static HOST: Host = Host { read8, read16, read32, write8, write16, write32, interpret, lookup, svc };
 
 fn load(ctx: &Context, cpu: &mut Cpu) {
     cpu.regs = ctx.r;
@@ -319,6 +325,22 @@ fn native_with(
         fpscr: &mut machine.cpu.vfp.fpscr,
         host: &HOST,
         user: (&mut *machine as *mut Machine) as *mut c_void,
+        // FableOne: recomp-abi 8's fields for code that answers svcs itself,
+        // left as Zakuro leaves them; version 4 code reads none of them.
+        stack_limit: 0,
+        tick_end: 0,
+        tick_last: 0,
+        tick_floor: i32::MAX,
+        tick_cost: 0,
+        tick_at: recomp_abi::NO_TICKS,
+        ticks: 0,
+        wait_at: recomp_abi::NO_TICKS,
+        release_at: recomp_abi::NO_TICKS,
+        held: 0,
+        holding: 0,
+        held_floor: recomp_abi::NOTHING_HELD,
+        done: 0,
+        trail: [0; recomp_abi::TRAIL],
     };
     store(&machine.cpu, &mut ctx);
     let mut counts = Counts::default();

@@ -367,7 +367,9 @@ fn original_guest_exit_is_reported_and_close_preserves_input_and_save() {
         }
     }
     assert_eq!(b.metrics.exited, 1);
-    assert_eq!(b.metrics.cycles, 606);
+    // FableOne: 606 instructions, plus the wait for each of the five service
+    // replies, which Zakuro v0.2.33 (upstream fdc20cf) has last about 39 us.
+    assert_eq!(b.metrics.cycles, 52886);
     assert_eq!(b.metrics.ready_mask, 0);
     let result = report(token.0);
     assert_eq!(result["status"], "exited");

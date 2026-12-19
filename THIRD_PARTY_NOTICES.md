@@ -68,11 +68,11 @@ host executable is not bundled into the APK.
 
 Source: <https://github.com/fearkov/zakuro>
 
-Selected commit: `412900a5a020301da15c1cc382585e05a489a535`.
+Selected commit: `14e5786904727f8438600741e6b74b65be5e9f42`.
 
-Selected components: `zakuro-cpu` and `zakuro-common` 0.2.27 remain exact Git
+Selected components: `zakuro-cpu` and `zakuro-common` 0.2.33 remain exact Git
 dependencies. The 0.0.5 integration also maintains `zakuro-core`, `zakuro-fs` and
-`zakuro-gpu` 0.2.27 under `vendor/zakuro`. All five declare MIT. Vendored code,
+`zakuro-gpu` 0.2.33 under `vendor/zakuro`. All five declare MIT. Vendored code,
 GLSL and prebuilt SPIR-V retain their upstream origin; these are emulator sources
 and shaders, not Nintendo game content. The original root `LICENSE` is preserved
 at `vendor/zakuro/LICENSE` and emitted once for all five components. Its exact text:

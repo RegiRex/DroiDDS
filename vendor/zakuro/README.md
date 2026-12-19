@@ -4,10 +4,12 @@
 patches, preserve attribution and keep the shared Cargo checkout immutable. -->
 
 These `zakuro-core`, `zakuro-fs` and `zakuro-gpu` sources originate from
-`fearkov/zakuro` commit `412900a5a020301da15c1cc382585e05a489a535`.
+`fearkov/zakuro` commit `14e5786904727f8438600741e6b74b65be5e9f42`.
 `UPSTREAM.json` records the original blob SHA-256 values; `LICENSE` preserves the
 upstream MIT notice. Original upstream comments remain their authors' work.
 DroidDS modifications carry adjacent `CodexAstraUlt` commentary.
+FableOne: rebased from `412900a` (2026-10-15) onto v0.2.33 on 2026-12-19;
+changes made in that rebase carry `FableOne` comments.
 
 CPU/common and recompilation ABI/compiler dependencies remain at their explicit
 Git pins. Desktop frontend sources are not imported. The optional unbounded CPU

@@ -128,7 +128,9 @@ mod lifetime_failure_tests {
         let mut hardware = transfer_hardware(&mut memory, 1);
         let bound = BoundTexture { texels: vec![[13, 29, 47, 255]; 256].into(), drawn: None,
             linear: false, wrap_s: Wrap::ClampToEdge, wrap_t: Wrap::ClampToEdge,
-            width: 16, height: 16, border: [0.0; 4], replacement: None };
+            width: 16, height: 16, border: [0.0; 4], replacement: None,
+            // FableOne: upstream v0.2.33 gave bound textures mip levels.
+            levels: 1, lod: crate::raster::Lod::default() };
         let drawn = DrawnTexture { addr: 0x1000, width: 16, height: 16, format: ColorFormat::Rgba8 };
         let original = hardware.device.clone();
         let mut core = original.fp_v1_0().clone();
@@ -148,7 +150,7 @@ mod lifetime_failure_tests {
 
         let output = hardware.surface(&mut memory, 0x4000, (16, 16), Kind::Color(ColorFormat::Rgba8), true).unwrap();
         let target = hardware.surfaces[output].image.view;
-        hardware.dispatch_transfer((recovered, target), [16, 16, 16, 16, 1, 1, 1, 0, 0, 0, 16], (16, 16)).unwrap();
+        hardware.dispatch_transfer((recovered, target), [16, 16, 16, 16, 1, 1, 1, 0, 0, 0, 16, 0], (16, 16)).unwrap();
         hardware.surfaces[output].changed();
         hardware.flush(&mut memory).unwrap();
         assert_eq!(memory.0[0x4000..0x4400], expected);

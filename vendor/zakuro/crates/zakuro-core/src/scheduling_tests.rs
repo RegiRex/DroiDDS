@@ -11,16 +11,19 @@ const CREATE_PC: u32 = BASE + 100_000 * 4;
 
 // CodexAstraUlt: This authored ABI stub implements only ARM B-to-self: every
 // consumed instruction leaves all CPU state unchanged, including its PC.
-unsafe extern "C" fn spin(ctx: *mut Context) {
+// FableOne: recomp-abi 8's Code returns a u32, STOPPED when it left
+// something to the host, as these fixtures always do.
+unsafe extern "C" fn spin(ctx: *mut Context) -> u32 {
     unsafe {
         (*ctx).budget = 0;
         (*ctx).exit = EXIT_BUDGET;
     }
+    recomp_abi::STOPPED
 }
 
 // CodexAstraUlt: A long original NOP sequence ends in SVC CreateThread. Keeping
 // its syscall inside one native dispatch catches retroactive preempt requests.
-unsafe extern "C" fn create_after_nops(ctx: *mut Context) {
+unsafe extern "C" fn create_after_nops(ctx: *mut Context) -> u32 {
     unsafe {
         let ctx = &mut *ctx;
         let nops = ((CREATE_PC - ctx.r[15]) / 4).min(ctx.budget as u32);
@@ -35,6 +38,7 @@ unsafe extern "C" fn create_after_nops(ctx: *mut Context) {
             ctx.exit = EXIT_BUDGET;
         }
     }
+    recomp_abi::STOPPED
 }
 
 static SPIN: [Entry; 1] = [Entry { address: BASE, code: spin }];

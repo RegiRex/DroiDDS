@@ -17,7 +17,9 @@ fn visibility_registers(address: u32, height: u32, viewport_y: u32) -> Vec<u32> 
     registers[REG_VIEWPORT_HEIGHT] = visibility_float24(4.0);
     registers[REG_VIEWPORT_XY] = viewport_y << 16;
     registers[REG_COLOR_BUFFER_ADDRESS] = address >> 3;
-    registers[REG_FRAMEBUFFER_DIMENSIONS] = 8 | ((height - 1) << 12);
+    // FableOne: bit 24 set, as titles set it; Zakuro v0.2.33 draws upside
+    // down into a buffer whose bit is clear.
+    registers[REG_FRAMEBUFFER_DIMENSIONS] = 8 | ((height - 1) << 12) | 1 << 24;
     registers[REG_COLOR_BUFFER_WRITE] = 0xf;
     registers[REG_DEPTH_COLOR_MASK] = 0xf << 8;
     registers[REG_LOGIC_OP] = 3;
@@ -35,6 +37,8 @@ fn visibility_triangle(color: Vec4) -> Vec<super::super::Vertex> {
             texcoords: [[u, v], [0.0; 2], [0.0; 2]],
             quaternion: [0.0, 0.0, 0.0, 1.0],
             view: [0.0; 3],
+            // FableOne: upstream v0.2.33's projected-texture w, 1 divides nothing.
+            texcoord0_w: 1.0,
         })
         .collect()
 }

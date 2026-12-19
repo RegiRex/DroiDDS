@@ -137,7 +137,9 @@ pub fn pica_commands() -> Vec<u8> {
     write(REG_VIEWPORT_HEIGHT, float24(4.0));
     write(REG_COLOR_BUFFER_ADDRESS, 0x1800_0000 >> 3);
     write(REG_COLOR_BUFFER_FORMAT, 4);
-    write(REG_FRAMEBUFFER_DIMENSIONS, 8 | (7 << 12));
+    // FableOne: bit 24 set, as titles set it; Zakuro v0.2.33 draws upside
+    // down into a buffer whose bit is clear.
+    write(REG_FRAMEBUFFER_DIMENSIONS, 8 | (7 << 12) | 1 << 24);
     write(REG_COLOR_BUFFER_WRITE, 0xf);
     write(REG_DEPTH_COLOR_MASK, 0xf << 8);
     write(REG_LOGIC_OP, 3);
