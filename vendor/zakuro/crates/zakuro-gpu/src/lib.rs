@@ -898,10 +898,27 @@ impl Gpu {
         policy: VertexShading,
         presentation: FramebufferPresentation,
     ) -> Result<String, String> {
+        let kept = title.and_then(raster::hardware::pipeline_cache);
+        self.enable_hardware_renderer_keeping(scale, device, kept, policy, presentation)
+    }
+
+    /// FableOne: as enable_hardware_renderer_with_presentation, with the file
+    /// the game's compiled pipelines are kept in named by the caller (an app's
+    /// own storage on Android, where the desktop's cache folders do not
+    /// exist); its keys go beside it, `<file>.keys`, and are built while the
+    /// game starts. None keeps nothing.
+    #[cfg(feature = "vulkan")]
+    pub fn enable_hardware_renderer_keeping(
+        &mut self,
+        scale: u32,
+        device: Option<std::sync::Arc<SharedDevice>>,
+        kept: Option<std::path::PathBuf>,
+        policy: VertexShading,
+        presentation: FramebufferPresentation,
+    ) -> Result<String, String> {
         if device.is_some() != (presentation == FramebufferPresentation::Direct) {
             return Err("framebuffer presentation does not match the shared-device contract".into());
         }
-        let kept = title.and_then(raster::hardware::pipeline_cache);
         let device = match device {
             Some(device) => device,
             None => std::sync::Arc::new(raster::hardware::own_device()?),
@@ -913,6 +930,14 @@ impl Gpu {
         let name = format!("{} at {scale}x{shaded}{direct}", hardware.name());
         self.resources.hardware = Some(hardware);
         Ok(name)
+    }
+
+    /// FableOne: waits while a game loads, at most `longest`, for the
+    /// pipelines the renderer builds ahead of the draws (see
+    /// Hardware::prepare); whether all were made, none without a renderer
+    #[cfg(feature = "vulkan")]
+    pub fn prepare_hardware(&mut self, longest: std::time::Duration) -> Option<bool> {
+        self.resources.hardware.as_mut().map(|hardware| hardware.prepare(longest))
     }
 
     /// CodexAstraUlt: Lifetime hardware evidence for the bounded runtime proof.

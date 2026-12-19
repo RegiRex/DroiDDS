@@ -43,6 +43,15 @@ type Code = droidds_recompiler::Loaded;
 /// the recompiler made for this title on this device; without it the
 /// interpreter runs everything. The renderer policy is independent of how
 /// guest code is run.
+/// FableOne: the file in a game's data folder its compiled pipelines are kept
+/// in; the keys that say which pipelines to build go beside it, with `.keys`
+pub const KEPT_PIPELINES: &str = "pipelines.bin";
+
+/// FableOne: how long a game's loading waits at most for the pipelines built
+/// ahead of its draws; a first session with many kept keys on a cold driver
+/// cache can take seconds, and past this the game starts and they go on
+const PREPARE_LONGEST: Duration = Duration::from_secs(20);
+
 pub struct GameOptions<'a> {
     pub input: &'a Path,
     pub code: Option<&'a Path>,
@@ -67,6 +76,9 @@ pub struct Session {
     hardware: bool,
     vertex_shading: VertexShading,
     device: Option<String>,
+    /// FableOne: whether every pipeline known ahead was built while the game
+    /// loaded, and how long that took; none without the GPU renderer
+    prepared: Option<(bool, Duration)>,
     paused: bool,
     // CodexAstraUlt: Cooperative wall slices must not invent extra HID samples
     // or consume several button edges within one guest frame. Resource creation
@@ -112,10 +124,13 @@ impl Session {
                     // CodexAstraUlt: This player reads fixed guest-sized planes
                     // through read_screen; remove unused upright captures while
                     // retaining native readback, rendering and guest visibility.
-                    .enable_hardware_renderer_with_presentation(
+                    // FableOne: the game's pipelines and their keys are kept
+                    // in its own data folder, so its next session builds them
+                    // while it starts instead of on the frame path
+                    .enable_hardware_renderer_keeping(
                         1,
                         None,
-                        None,
+                        Some(options.data_directory.join(KEPT_PIPELINES)),
                         options.vertex_shading,
                         FramebufferPresentation::NativeReadback,
                     )
@@ -124,8 +139,17 @@ impl Session {
         } else {
             None
         };
+        // FableOne: while the game loads, the renderer builds the pipelines it
+        // knows the game needs (the generic ones and the kept keys), so its
+        // first frames compile none; at most PREPARE_LONGEST, after which the
+        // rest go on in the background
+        let started = std::time::Instant::now();
+        let prepared = system
+            .gpu
+            .prepare_hardware(PREPARE_LONGEST)
+            .map(|all| (all, started.elapsed()));
         let native = code.is_some();
-        Self::start(
+        let mut session = Self::start(
             system,
             code,
             identity,
@@ -133,7 +157,9 @@ impl Session {
             options.hardware,
             options.vertex_shading,
             device,
-        )
+        )?;
+        session.prepared = prepared;
+        Ok(session)
     }
 
     fn start(
@@ -153,6 +179,7 @@ impl Session {
             hardware,
             vertex_shading,
             device,
+            prepared: None,
             paused: false,
             input_frame: None,
             hid_frame: None,
@@ -490,6 +517,16 @@ impl Session {
             "resource_limit_events":gpu.resource_limit_events,"compiler_outstanding":gpu.compiler_outstanding,
             "compiler_peak":gpu.compiler_peak,"compiler_deferred":gpu.compiler_deferred,
             "compiler_failures":gpu.compiler_failures,"retained_shader_bytes":gpu.retained_shader_bytes,
+            // FableOne: the pipeline keys kept from earlier sessions, how many
+            // pipelines were built ahead of their draws, and keys new this session
+            "kept_keys_loaded":gpu.kept_keys_loaded,"kept_keys_prebuilt":gpu.kept_keys_prebuilt,
+            "kept_keys_new":gpu.kept_keys_new,
+            "pipelines_prepared":self.prepared.map(|(all, _)| all),
+            "pipelines_prepare_ms":self.prepared.map(|(_, took)| took.as_millis() as u64),
+            // FableOne: draws that waited for a pipeline to compile in play,
+            // and the longest wait; both must stay 0
+            "compile_waits":gpu.compile_waits,
+            "compile_wait_longest_ms":gpu.compile_wait_longest.as_secs_f64() * 1000.0,
             "retained_translations":gpu.retained_translations,"retained_modules":gpu.retained_modules,
             "retained_pipelines":gpu.retained_pipelines,"retained_surfaces":gpu.retained_surfaces,
             // CodexAstraUlt: Deferred tiled work remains an accepted GPU
